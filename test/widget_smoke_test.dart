@@ -20,7 +20,7 @@ void main() {
     });
   }
 
-  testWidgets('Home Hub renders all modes and 5 game cartridges without overflow',
+  testWidgets('Home Hub renders clean Light Mode and toggles Dark Mode without overflow',
       (WidgetTester tester) async {
     configurePhoneViewport(tester);
     final session = SessionController();
@@ -29,20 +29,26 @@ void main() {
     await tester.pumpWidget(RetroLinkApp(session: session));
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('RETROLINK'), findsOneWidget);
-    expect(find.text('ARCADE'), findsOneWidget);
-    expect(find.text('BLUETOOTH P2P'), findsOneWidget);
-    expect(find.text('WI-FI / HOTSPOT'), findsOneWidget);
-    expect(find.text('TREINO VS CPU'), findsOneWidget);
-    expect(find.text('2P MESMO APARELHO'), findsOneWidget);
+    expect(session.darkMode, isFalse);
+    expect(find.text('Jogos Clássicos'), findsOneWidget);
+    expect(find.text('Via Bluetooth'), findsOneWidget);
+    expect(find.text('Via Wi-Fi / Roteador'), findsOneWidget);
+    expect(find.text('Contra o Robô'), findsOneWidget);
+    expect(find.text('2 no Mesmo Celular'), findsOneWidget);
 
     for (final game in GameId.values) {
       expect(find.text(game.title), findsOneWidget);
     }
+
+    // Toggle dark mode cleanly
+    await tester.tap(find.byTooltip('Modo escuro'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(session.darkMode, isTrue);
+
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Lobby Simulator P2P connects, toggles ready, and launches match',
+  testWidgets('Lobby Simulator connects, toggles ready, and prepares match cleanly',
       (WidgetTester tester) async {
     configurePhoneViewport(tester);
     final session = SessionController();
@@ -54,31 +60,31 @@ void main() {
     await tester.pumpWidget(RetroLinkApp(session: session));
     await tester.pump(const Duration(milliseconds: 100));
 
-    await tester.tap(find.text('WI-FI / HOTSPOT'));
+    await tester.tap(find.text('Via Wi-Fi / Roteador'));
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pump(const Duration(milliseconds: 250));
 
-    expect(find.text('SALA MULTIPLAYER P2P'), findsOneWidget);
+    expect(find.text('Jogar Juntos'), findsOneWidget);
 
-    await tester.tap(find.text('SIMULADOR P2P'));
+    await tester.tap(find.text('Simulador'));
     await tester.pump(const Duration(milliseconds: 100));
 
-    await tester.tap(find.text('CONECTAR PAR SIMULADO'));
+    await tester.tap(find.text('Conectar Simulador'));
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(session.isConnected, isTrue);
-    expect(find.text('ESTOU PRONTO'), findsOneWidget);
-    expect(find.text('INICIAR PARTIDA'), findsOneWidget);
+    expect(find.text('Estou Pronto'), findsOneWidget);
+    expect(find.text('Começar Jogo'), findsOneWidget);
 
-    await tester.tap(find.text('ESTOU PRONTO'));
+    await tester.tap(find.text('Estou Pronto'));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('PRONTO ✓'), findsOneWidget);
+    expect(find.text('Pronto ✓'), findsOneWidget);
 
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('All 5 retro games launch and interact cleanly at 390x844',
+  testWidgets('All 5 classic games render and interact cleanly at 390x844',
       (WidgetTester tester) async {
     configurePhoneViewport(tester);
     final session = SessionController();
@@ -86,63 +92,58 @@ void main() {
 
     // 1. Batalha Naval
     await tester.pumpWidget(MaterialApp(
-      theme: ThemeData.dark(),
       home: buildGameScreen(
         session,
         session.buildLocalMatchConfig(GameId.battleship, PlayMode.vsCpu),
       ),
     ));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('BATALHA NAVAL'), findsOneWidget);
-    await tester.tap(find.text('AUTO'));
+    expect(find.text('Batalha Naval'), findsOneWidget);
+    await tester.tap(find.text('Auto'));
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(find.text('PRONTO!'));
+    await tester.tap(find.text('Pronto!'));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('RADAR INIMIGO'), findsOneWidget);
+    expect(find.text('Radar Inimigo'), findsOneWidget);
 
     // 2. Damas
     await tester.pumpWidget(MaterialApp(
-      theme: ThemeData.dark(),
       home: buildGameScreen(
         session,
         session.buildLocalMatchConfig(GameId.checkers, PlayMode.vsCpu),
       ),
     ));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('DAMAS CLÁSSICO'), findsOneWidget);
+    expect(find.text('Damas'), findsOneWidget);
 
     // 3. Jogo da Velha
     await tester.pumpWidget(MaterialApp(
-      theme: ThemeData.dark(),
       home: buildGameScreen(
         session,
         session.buildLocalMatchConfig(GameId.tictactoe, PlayMode.local2P),
       ),
     ));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('JOGO DA VELHA'), findsOneWidget);
+    expect(find.text('Jogo da Velha'), findsOneWidget);
 
     // 4. Ligue 4
     await tester.pumpWidget(MaterialApp(
-      theme: ThemeData.dark(),
       home: buildGameScreen(
         session,
         session.buildLocalMatchConfig(GameId.connect4, PlayMode.local2P),
       ),
     ));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('LIGUE 4'), findsOneWidget);
+    expect(find.text('Ligue 4'), findsOneWidget);
 
-    // 5. Pong Retrô (pump without pumpAndSettle due to 60FPS Ticker)
+    // 5. Pong
     await tester.pumpWidget(MaterialApp(
-      theme: ThemeData.dark(),
       home: buildGameScreen(
         session,
         session.buildLocalMatchConfig(GameId.pong, PlayMode.vsCpu),
       ),
     ));
     await tester.pump(const Duration(milliseconds: 120));
-    expect(find.text('PONG RETRÔ'), findsOneWidget);
+    expect(find.text('Pong'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

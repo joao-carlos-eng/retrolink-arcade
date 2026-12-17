@@ -38,7 +38,7 @@ enum CpuDifficulty {
   normal,
   hard;
 
-  String get label => this == CpuDifficulty.normal ? 'NORMAL' : 'DIFÍCIL';
+  String get label => this == CpuDifficulty.normal ? 'Normal' : 'Difícil';
 }
 
 class MatchConfig {
@@ -78,18 +78,18 @@ class RemoteEmoteEvent {
 
 class SessionController extends ChangeNotifier {
   static const List<String> quickEmotes = <String>[
+    'Boa jogada!',
+    'Vamos!',
+    'Quase!',
+    'Ops!',
+    'Revanche?',
     'GG!',
-    'BOA!',
-    'OPS!',
-    'QUASE!',
-    'REVANCHE?',
-    'FOGO!',
   ];
 
-  String playerName = 'Jogador_1';
+  String playerName = 'Jogador 1';
   GameId selectedGame = GameId.battleship;
   CpuDifficulty difficulty = CpuDifficulty.hard;
-  bool crtEnabled = true;
+  bool darkMode = false;
   bool sfxEnabled = true;
 
   GameTransport? _transport;
@@ -148,8 +148,8 @@ class SessionController extends ChangeNotifier {
     return RoomCodeCodec.encode(ip, port: activeHostPort);
   }
 
-  void toggleCrt() {
-    crtEnabled = !crtEnabled;
+  void toggleDarkMode() {
+    darkMode = !darkMode;
     notifyListeners();
   }
 
@@ -311,7 +311,7 @@ class SessionController extends ChangeNotifier {
           type: MessageType.helloAck,
           seq: msg.seq,
           payload: <String, dynamic>{
-            'name': 'Arcade Bot P2',
+            'name': 'Robô Amigo',
             'gameId': selectedGame.name,
           },
         );
@@ -350,7 +350,7 @@ class SessionController extends ChangeNotifier {
             remote.send(ProtocolMessage.create(
               type: MessageType.chatEmote,
               seq: 99,
-              payload: <String, dynamic>{'emote': 'BOA!', 'sender': 'Arcade Bot P2'},
+              payload: <String, dynamic>{'emote': 'Boa jogada!', 'sender': 'Robô Amigo'},
             ).encode());
           }
         });
@@ -555,7 +555,7 @@ class SessionController extends ChangeNotifier {
       localSide: PlayerSide.p1,
       seed: DateTime.now().millisecondsSinceEpoch & 0x7fffffff,
       hostName: playerName,
-      guestName: mode == PlayMode.vsCpu ? 'CPU_${difficulty.label}' : 'Jogador_2',
+      guestName: mode == PlayMode.vsCpu ? 'Robô (${difficulty.label})' : 'Jogador 2',
       difficulty: difficulty,
     );
   }

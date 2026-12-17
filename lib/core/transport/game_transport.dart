@@ -8,11 +8,11 @@ enum TransportKind {
   String get label {
     switch (this) {
       case TransportKind.bluetooth:
-        return 'BLUETOOTH';
+        return 'Bluetooth';
       case TransportKind.lan:
-        return 'WI-FI / HOTSPOT';
+        return 'Wi-Fi / Roteador';
       case TransportKind.loopback:
-        return 'SIMULADOR P2P';
+        return 'Simulador';
     }
   }
 
@@ -21,9 +21,9 @@ enum TransportKind {
       case TransportKind.bluetooth:
         return 'BT';
       case TransportKind.lan:
-        return 'LAN';
+        return 'Wi-Fi';
       case TransportKind.loopback:
-        return 'SIM';
+        return 'Sim';
     }
   }
 }

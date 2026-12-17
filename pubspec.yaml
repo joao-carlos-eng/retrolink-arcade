@@ -1,7 +1,7 @@
 name: retrolink_arcade
-description: "RetroLink Arcade — Plataforma multiplayer retrô via Bluetooth e Rede Local."
+description: "Jogos Clássicos — Plataforma multiplayer via Bluetooth e Rede Local para toda a família."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.14.0
@@ -22,12 +22,13 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   fonts:
-    - family: PressStart2P
+    - family: Poppins
       fonts:
-        - asset: assets/fonts/PressStart2P-Regular.ttf
-    - family: Silkscreen
-      fonts:
-        - asset: assets/fonts/Silkscreen-Regular.ttf
-    - family: VT323
-      fonts:
-        - asset: assets/fonts/VT323-Regular.ttf
+        - asset: assets/fonts/Poppins-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Poppins-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Poppins-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Poppins-ExtraBold.ttf
+          weight: 800

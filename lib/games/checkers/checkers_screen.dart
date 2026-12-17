@@ -92,7 +92,6 @@ class _CheckersScreenState extends State<CheckersScreen> {
   void _onTapCell(int r, int c) {
     if (!_isLocalTurn) return;
 
-    // Check if tapping a valid destination for the currently selected piece
     for (final move in _selectedMoves) {
       if (move.toR == r && move.toC == c) {
         _executeMove(move.fromR, move.fromC, move.toR, move.toC);
@@ -100,7 +99,6 @@ class _CheckersScreenState extends State<CheckersScreen> {
       }
     }
 
-    // If locked in multi-jump chain, keep focus on locked piece
     if (_engine.lockedPiece != null) {
       final lp = _engine.lockedPiece!;
       if (r == lp.r && c == lp.c) {
@@ -220,7 +218,7 @@ class _CheckersScreenState extends State<CheckersScreen> {
     if (!_engine.isGameOver) return null;
     if (_engine.isDraw) {
       return const GameResultSummary(
-        title: 'EMPATE TÉCNICO',
+        title: 'Empate!',
         subtitle: '40 jogadas sem captura ou promoção.',
         accentColor: ArcadeColors.amber,
         isWin: false,
@@ -232,10 +230,12 @@ class _CheckersScreenState extends State<CheckersScreen> {
         w == widget.config.localSide;
     return GameResultSummary(
       title: widget.config.playMode == PlayMode.local2P
-          ? '${widget.config.nameFor(w)} VENCEU!'
-          : (isWin ? 'VITÓRIA EM DAMAS!' : 'DERROTA EM DAMAS'),
+          ? '${widget.config.nameFor(w)} venceu!'
+          : (isWin ? 'Você venceu!' : 'Fim de jogo!'),
       subtitle: 'Capturas: P1 ${_engine.p2Captured} • P2 ${_engine.p1Captured}',
-      accentColor: w == PlayerSide.p1 ? ArcadeColors.cyan : ArcadeColors.magenta,
+      accentColor: w == PlayerSide.p1
+          ? ArcadeColors.primaryBlue
+          : ArcadeColors.coral,
       isWin: isWin,
     );
   }
@@ -243,22 +243,22 @@ class _CheckersScreenState extends State<CheckersScreen> {
   @override
   Widget build(BuildContext context) {
     final turnColor = _engine.currentTurn == PlayerSide.p1
-        ? ArcadeColors.cyan
-        : ArcadeColors.magenta;
+        ? ArcadeColors.primaryBlue
+        : ArcadeColors.coral;
     final flipForP2 = widget.config.playMode.isMultiplayer &&
         widget.config.localSide == PlayerSide.p2;
 
     String? subtext;
     if (_engine.lockedPiece != null) {
-      subtext = 'COMBO ATIVO — CONTINUE CAPTURANDO!';
+      subtext = 'Combo ativo — continue capturando!';
     } else if (_engine.hasMandatoryCapture) {
-      subtext = 'CAPTURA OBRIGATÓRIA DISPONÍVEL!';
+      subtext = 'Captura obrigatória disponível!';
     }
 
     return GameScaffold(
       session: widget.session,
       config: widget.config,
-      turnLabel: 'VEZ ${_engine.currentTurn.shortLabel}',
+      turnLabel: 'Vez de ${_engine.currentTurn.shortLabel}',
       turnColor: turnColor,
       statusSubtext: subtext,
       p1Score: _p1SeriesScore,
@@ -270,7 +270,7 @@ class _CheckersScreenState extends State<CheckersScreen> {
         builder: (context, constraints) {
           final boardSize = math.min(
             constraints.maxWidth - 20,
-            constraints.maxHeight - 66,
+            constraints.maxHeight - 68,
           ).clamp(200.0, 520.0);
 
           return Center(
@@ -279,17 +279,18 @@ class _CheckersScreenState extends State<CheckersScreen> {
               children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.center,
                     children: [
                       StatusBadge(
-                        text: 'P1 CAP: ${_engine.p2Captured}',
-                        color: ArcadeColors.cyan,
+                        text: 'Azuis cap.: ${_engine.p1Captured}',
+                        color: ArcadeColors.primaryBlue,
                       ),
-                      const SizedBox(width: 10),
                       StatusBadge(
-                        text: 'P2 CAP: ${_engine.p1Captured}',
-                        color: ArcadeColors.magenta,
+                        text: 'Vermelhas cap.: ${_engine.p2Captured}',
+                        color: ArcadeColors.coral,
                       ),
                     ],
                   ),
@@ -298,93 +299,94 @@ class _CheckersScreenState extends State<CheckersScreen> {
                 Container(
                   width: boardSize,
                   height: boardSize,
-                  padding: const EdgeInsets.all(4),
+                  padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: ArcadeColors.bgPanel,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: turnColor.withValues(alpha: 0.75),
-                      width: 2,
-                    ),
-                    boxShadow: [
+                    color: ArcadeColors.woodFrame,
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: const [
                       BoxShadow(
-                        color: turnColor.withValues(alpha: 0.16),
+                        color: Color(0x280F172A),
                         blurRadius: 16,
+                        offset: Offset(0, 6),
                       ),
                     ],
                   ),
-                  child: Column(
-                    children: List<Widget>.generate(CheckersEngine.size, (vr) {
-                      final r = flipForP2 ? (CheckersEngine.size - 1 - vr) : vr;
-                      return Expanded(
-                        child: Row(
-                          children: List<Widget>.generate(CheckersEngine.size, (vc) {
-                            final c = flipForP2
-                                ? (CheckersEngine.size - 1 - vc)
-                                : vc;
-                            final isDark = (r + c) % 2 == 1;
-                            final piece = _engine.board[r][c];
-                            final isSelected =
-                                _selected != null && _selected!.r == r && _selected!.c == c;
-                            final targetMove = _selectedMoves
-                                .where((m) => m.toR == r && m.toC == c)
-                                .firstOrNull;
-                            final isMovableHint = _isLocalTurn &&
-                                piece != null &&
-                                piece.side == _engine.currentTurn &&
-                                _engine.legalMovesForSquare(r, c).isNotEmpty;
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Column(
+                      children: List<Widget>.generate(CheckersEngine.size, (vr) {
+                        final r =
+                            flipForP2 ? (CheckersEngine.size - 1 - vr) : vr;
+                        return Expanded(
+                          child: Row(
+                            children:
+                                List<Widget>.generate(CheckersEngine.size, (vc) {
+                              final c = flipForP2
+                                  ? (CheckersEngine.size - 1 - vc)
+                                  : vc;
+                              final isDark = (r + c) % 2 == 1;
+                              final piece = _engine.board[r][c];
+                              final isSelected = _selected != null &&
+                                  _selected!.r == r &&
+                                  _selected!.c == c;
+                              final targetMove = _selectedMoves
+                                  .where((m) => m.toR == r && m.toC == c)
+                                  .firstOrNull;
+                              final isMovableHint = _isLocalTurn &&
+                                  piece != null &&
+                                  piece.side == _engine.currentTurn &&
+                                  _engine.legalMovesForSquare(r, c).isNotEmpty;
 
-                            return Expanded(
-                              child: GestureDetector(
-                                onTap: () => _onTapCell(r, c),
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: isDark
-                                        ? const Color(0xFF0E142D)
-                                        : const Color(0xFF1A2246),
-                                    border: isSelected
-                                        ? Border.all(color: ArcadeColors.amber, width: 2)
-                                        : null,
-                                  ),
-                                  child: Stack(
-                                    alignment: Alignment.center,
-                                    children: [
-                                      if (targetMove != null)
-                                        Container(
-                                          width: boardSize / 17,
-                                          height: boardSize / 17,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color: (targetMove.isCapture
-                                                    ? ArcadeColors.amber
-                                                    : ArcadeColors.green)
-                                                .withValues(alpha: 0.78),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: (targetMove.isCapture
-                                                        ? ArcadeColors.amber
-                                                        : ArcadeColors.green)
-                                                    .withValues(alpha: 0.55),
-                                                blurRadius: 8,
+                              return Expanded(
+                                child: GestureDetector(
+                                  onTap: () => _onTapCell(r, c),
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? ArcadeColors.woodDark
+                                          : ArcadeColors.woodLight,
+                                      border: isSelected
+                                          ? Border.all(
+                                              color: ArcadeColors.sunnyYellow,
+                                              width: 2.5,
+                                            )
+                                          : null,
+                                    ),
+                                    child: Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        if (targetMove != null)
+                                          Container(
+                                            width: boardSize / 16,
+                                            height: boardSize / 16,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: targetMove.isCapture
+                                                  ? ArcadeColors.sunnyYellow
+                                                  : const Color(0xFF34D399),
+                                              border: Border.all(
+                                                color: Colors.white,
+                                                width: 1.5,
                                               ),
-                                            ],
+                                            ),
                                           ),
-                                        ),
-                                      if (piece != null)
-                                        _CheckersPieceDisc(
-                                          piece: piece,
-                                          size: boardSize / 10.5,
-                                          highlight: isMovableHint && !isSelected,
-                                        ),
-                                    ],
+                                        if (piece != null)
+                                          _CheckersPieceDisc(
+                                            piece: piece,
+                                            size: boardSize / 10.6,
+                                            highlight:
+                                                isMovableHint && !isSelected,
+                                          ),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                            );
-                          }),
-                        ),
-                      );
-                    }),
+                              );
+                            }),
+                          ),
+                        );
+                      }),
+                    ),
                   ),
                 ),
               ],
@@ -409,35 +411,44 @@ class _CheckersPieceDisc extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color =
-        piece.side == PlayerSide.p1 ? ArcadeColors.cyan : ArcadeColors.magenta;
+    final baseColor = piece.side == PlayerSide.p1
+        ? ArcadeColors.primaryBlue
+        : ArcadeColors.coral;
+    final rimColor = piece.side == PlayerSide.p1
+        ? const Color(0xFF1D4ED8)
+        : const Color(0xFFBE123C);
+
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: color.withValues(alpha: 0.24),
+        color: baseColor,
         border: Border.all(
-          color: highlight ? ArcadeColors.textPrimary : color,
+          color: highlight ? Colors.white : rimColor,
           width: highlight ? 2.4 : 2.0,
         ),
-        boxShadow: [
+        boxShadow: const [
           BoxShadow(
-            color: color.withValues(alpha: 0.45),
-            blurRadius: 8,
+            color: Color(0x40000000),
+            blurRadius: 4,
+            offset: Offset(0, 2),
           ),
         ],
       ),
       child: Center(
         child: piece.isKing
-            ? Icon(Icons.workspace_premium,
-                size: size * 0.62, color: ArcadeColors.amber)
+            ? Icon(Icons.workspace_premium_rounded,
+                size: size * 0.64, color: ArcadeColors.sunnyYellow)
             : Container(
-                width: size * 0.46,
-                height: size * 0.46,
+                width: size * 0.56,
+                height: size * 0.56,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.all(color: color.withValues(alpha: 0.8), width: 1.4),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.42),
+                    width: 1.5,
+                  ),
                 ),
               ),
       ),

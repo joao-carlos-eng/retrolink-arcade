@@ -1,11 +1,11 @@
 {
-    "name": "RetroLink Arcade",
-    "short_name": "RetroLink",
+    "name": "Jogos Clássicos",
+    "short_name": "Jogos Clássicos",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#070812",
-    "theme_color": "#00F0FF",
-    "description": "Plataforma multiplayer retrô via Bluetooth e Rede Local.",
+    "background_color": "#F5F7FB",
+    "theme_color": "#2563EB",
+    "description": "Jogos clássicos multiplayer via Bluetooth e Rede Local.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -143,8 +143,8 @@ class _TicTacToeScreenState extends State<TicTacToeScreen> {
     if (!_engine.isGameOver) return null;
     if (_engine.isDraw) {
       return const GameResultSummary(
-        title: 'DEU VELHA!',
-        subtitle: 'Empate perfeito. Quem leva a próxima?',
+        title: 'Deu velha!',
+        subtitle: 'Empate equilibrado. Vamos para a próxima?',
         accentColor: ArcadeColors.amber,
         isWin: false,
         isDraw: true,
@@ -155,28 +155,30 @@ class _TicTacToeScreenState extends State<TicTacToeScreen> {
         w == widget.config.localSide;
     return GameResultSummary(
       title: widget.config.playMode == PlayMode.local2P
-          ? '${widget.config.nameFor(w)} VENCEU!'
-          : (isWin ? 'VITÓRIA NEON!' : 'DERROTA!'),
+          ? '${widget.config.nameFor(w)} venceu!'
+          : (isWin ? 'Você venceu!' : 'Não foi desta vez!'),
       subtitle:
-          'Placar da série: ${_engine.p1Wins} × ${_engine.p2Wins} (${_engine.draws} empates)',
-      accentColor: w == PlayerSide.p1 ? ArcadeColors.cyan : ArcadeColors.magenta,
+          'Placar: ${_engine.p1Wins} × ${_engine.p2Wins} (${_engine.draws} empates)',
+      accentColor:
+          w == PlayerSide.p1 ? ArcadeColors.primaryBlue : ArcadeColors.coral,
       isWin: isWin,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     final turnColor = _engine.currentTurn == PlayerSide.p1
-        ? ArcadeColors.cyan
-        : ArcadeColors.magenta;
+        ? ArcadeColors.primaryBlue
+        : ArcadeColors.coral;
 
     return GameScaffold(
       session: widget.session,
       config: widget.config,
-      turnLabel: _engine.currentTurn == PlayerSide.p1 ? 'VEZ DO X' : 'VEZ DO O',
+      turnLabel: _engine.currentTurn == PlayerSide.p1 ? 'Vez do X' : 'Vez do O',
       turnColor: turnColor,
       statusSubtext:
-          'EMPATES NA SÉRIE: ${_engine.draws} • INICIA: ${_engine.startingSide.shortLabel}',
+          'Empates: ${_engine.draws} • Começa: ${_engine.startingSide.shortLabel}',
       p1Score: _engine.p1Wins,
       p2Score: _engine.p2Wins,
       result: _buildResult(),
@@ -186,66 +188,94 @@ class _TicTacToeScreenState extends State<TicTacToeScreen> {
         builder: (context, constraints) {
           final size = math.min(
             constraints.maxWidth - 36,
-            constraints.maxHeight - 80,
+            constraints.maxHeight - 86,
           ).clamp(200.0, 380.0);
 
           return Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.center,
                   children: const [
-                    StatusBadge(text: 'P1 = X', color: ArcadeColors.cyan),
-                    SizedBox(width: 12),
-                    StatusBadge(text: 'P2 = O', color: ArcadeColors.magenta),
+                    StatusBadge(
+                        text: 'Jogador 1 = X', color: ArcadeColors.primaryBlue),
+                    StatusBadge(
+                        text: 'Jogador 2 = O', color: ArcadeColors.coral),
                   ],
                 ),
                 const SizedBox(height: 16),
-                SizedBox(
-                  width: size,
-                  height: size,
-                  child: Stack(
-                    children: [
-                      CustomPaint(
-                        painter: _TicTacToeBoardPainter(
-                          winningLine: _engine.winningLine,
-                          winner: _engine.winner,
-                        ),
-                        child: const SizedBox.expand(),
-                      ),
-                      Column(
-                        children: List<Widget>.generate(3, (r) {
-                          return Expanded(
-                            child: Row(
-                              children: List<Widget>.generate(3, (c) {
-                                final idx = r * 3 + c;
-                                final mark = _engine.board[idx];
-                                final isWinCell =
-                                    _engine.winningLine?.contains(idx) ?? false;
-                                return Expanded(
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: _isLocalTurn
-                                        ? () => _playAt(idx)
-                                        : null,
-                                    child: Center(
-                                      child: mark == null
-                                          ? const SizedBox.shrink()
-                                          : _NeonMark(
-                                              side: mark,
-                                              size: size * 0.2,
-                                              highlighted: isWinCell,
-                                            ),
+                ArcadePanel(
+                  padding: const EdgeInsets.all(14),
+                  borderRadius: 22,
+                  child: SizedBox(
+                    width: size,
+                    height: size,
+                    child: Stack(
+                      children: [
+                        Column(
+                          children: List<Widget>.generate(3, (r) {
+                            return Expanded(
+                              child: Row(
+                                children: List<Widget>.generate(3, (c) {
+                                  final idx = r * 3 + c;
+                                  final mark = _engine.board[idx];
+                                  final isWinCell =
+                                      _engine.winningLine?.contains(idx) ??
+                                          false;
+                                  return Expanded(
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: _isLocalTurn
+                                          ? () => _playAt(idx)
+                                          : null,
+                                      child: Container(
+                                        margin: const EdgeInsets.all(5),
+                                        decoration: BoxDecoration(
+                                          color: isWinCell
+                                              ? ArcadeColors.emerald
+                                                  .withValues(alpha: 0.16)
+                                              : palette.bgSubtle,
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: isWinCell
+                                                ? ArcadeColors.emerald
+                                                : palette.border,
+                                            width: isWinCell ? 2 : 1,
+                                          ),
+                                        ),
+                                        child: Center(
+                                          child: mark == null
+                                              ? const SizedBox.shrink()
+                                              : _MarkShape(
+                                                  side: mark,
+                                                  size: size * 0.17,
+                                                ),
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                );
-                              }),
+                                  );
+                                }),
+                              ),
+                            );
+                          }),
+                        ),
+                        if (_engine.winningLine != null &&
+                            _engine.winningLine!.length == 3)
+                          IgnorePointer(
+                            child: CustomPaint(
+                              painter: _WinLinePainter(
+                                winningLine: _engine.winningLine!,
+                                color: ArcadeColors.emerald,
+                              ),
+                              child: const SizedBox.expand(),
                             ),
-                          );
-                        }),
-                      ),
-                    ],
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -257,124 +287,82 @@ class _TicTacToeScreenState extends State<TicTacToeScreen> {
   }
 }
 
-class _TicTacToeBoardPainter extends CustomPainter {
-  final List<int>? winningLine;
-  final PlayerSide? winner;
+class _WinLinePainter extends CustomPainter {
+  final List<int> winningLine;
+  final Color color;
 
-  _TicTacToeBoardPainter({this.winningLine, this.winner});
+  _WinLinePainter({required this.winningLine, required this.color});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = ArcadeColors.cyan.withValues(alpha: 0.45)
-      ..strokeWidth = 3.0
-      ..strokeCap = StrokeCap.round;
-
     final thirdW = size.width / 3;
     final thirdH = size.height / 3;
-
-    canvas.drawLine(Offset(thirdW, 8), Offset(thirdW, size.height - 8), gridPaint);
-    canvas.drawLine(
-        Offset(thirdW * 2, 8), Offset(thirdW * 2, size.height - 8), gridPaint);
-    canvas.drawLine(Offset(8, thirdH), Offset(size.width - 8, thirdH), gridPaint);
-    canvas.drawLine(
-        Offset(8, thirdH * 2), Offset(size.width - 8, thirdH * 2), gridPaint);
-
-    if (winningLine != null && winningLine!.length == 3) {
-      Offset centerOf(int idx) {
-        final r = idx ~/ 3;
-        final c = idx % 3;
-        return Offset((c + 0.5) * thirdW, (r + 0.5) * thirdH);
-      }
-
-      final start = centerOf(winningLine!.first);
-      final end = centerOf(winningLine!.last);
-      final winColor =
-          winner == PlayerSide.p1 ? ArcadeColors.cyan : ArcadeColors.magenta;
-
-      final glowPaint = Paint()
-        ..color = winColor.withValues(alpha: 0.45)
-        ..strokeWidth = 12
-        ..strokeCap = StrokeCap.round
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
-      final corePaint = Paint()
-        ..color = ArcadeColors.textPrimary
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round;
-
-      canvas.drawLine(start, end, glowPaint);
-      canvas.drawLine(start, end, corePaint);
+    Offset centerOf(int idx) {
+      final r = idx ~/ 3;
+      final c = idx % 3;
+      return Offset((c + 0.5) * thirdW, (r + 0.5) * thirdH);
     }
+
+    final start = centerOf(winningLine.first);
+    final end = centerOf(winningLine.last);
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(start, end, paint);
   }
 
   @override
-  bool shouldRepaint(covariant _TicTacToeBoardPainter oldDelegate) {
-    return oldDelegate.winningLine != winningLine || oldDelegate.winner != winner;
+  bool shouldRepaint(covariant _WinLinePainter oldDelegate) {
+    return oldDelegate.winningLine != winningLine || oldDelegate.color != color;
   }
 }
 
-class _NeonMark extends StatelessWidget {
+class _MarkShape extends StatelessWidget {
   final PlayerSide side;
   final double size;
-  final bool highlighted;
 
-  const _NeonMark({
+  const _MarkShape({
     required this.side,
     required this.size,
-    this.highlighted = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
       size: Size.square(size),
-      painter: _MarkPainter(side: side, highlighted: highlighted),
+      painter: _MarkPainter(side: side),
     );
   }
 }
 
 class _MarkPainter extends CustomPainter {
   final PlayerSide side;
-  final bool highlighted;
 
-  _MarkPainter({required this.side, required this.highlighted});
+  _MarkPainter({required this.side});
 
   @override
   void paint(Canvas canvas, Size size) {
     final color =
-        side == PlayerSide.p1 ? ArcadeColors.cyan : ArcadeColors.magenta;
+        side == PlayerSide.p1 ? ArcadeColors.primaryBlue : ArcadeColors.coral;
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = highlighted ? 6.5 : 5.0
+      ..strokeWidth = 6.5
       ..strokeCap = StrokeCap.round;
 
-    final glow = Paint()
-      ..color = color.withValues(alpha: 0.45)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 11.0
-      ..strokeCap = StrokeCap.round
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
-
     if (side == PlayerSide.p1) {
-      final p1 = const Offset(4, 4);
-      final p2 = Offset(size.width - 4, size.height - 4);
-      final p3 = Offset(size.width - 4, 4);
-      final p4 = Offset(4, size.height - 4);
-      canvas.drawLine(p1, p2, glow);
-      canvas.drawLine(p3, p4, glow);
-      canvas.drawLine(p1, p2, paint);
-      canvas.drawLine(p3, p4, paint);
+      canvas.drawLine(
+          const Offset(4, 4), Offset(size.width - 4, size.height - 4), paint);
+      canvas.drawLine(
+          Offset(size.width - 4, 4), Offset(4, size.height - 4), paint);
     } else {
       final center = Offset(size.width / 2, size.height / 2);
-      final r = size.width / 2 - 4;
-      canvas.drawCircle(center, r, glow);
-      canvas.drawCircle(center, r, paint);
+      canvas.drawCircle(center, size.width / 2 - 4, paint);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _MarkPainter oldDelegate) {
-    return oldDelegate.side != side || oldDelegate.highlighted != highlighted;
-  }
+  bool shouldRepaint(covariant _MarkPainter oldDelegate) =>
+      oldDelegate.side != side;
 }

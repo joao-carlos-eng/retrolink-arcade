@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/audio/chiptune_synth.dart';
 import '../../core/audio/retro_sfx.dart';
@@ -98,7 +98,7 @@ class _PongScreenState extends State<PongScreen>
       final prevP2 = _engine.p2Score;
       final frame = PongFrame.fromJson(msg.payload);
       _engine.applyFrame(frame);
-      _engine.p2X = _localTargetX; // Client local prediction
+      _engine.p2X = _localTargetX;
       _recordTrail();
 
       if (frame.p1Score != prevP1 || frame.p2Score != prevP2) {
@@ -175,7 +175,6 @@ class _PongScreenState extends State<PongScreen>
       }
       setState(() {});
     } else {
-      // Client gentle extrapolation between 30Hz host snapshots
       if (_engine.winner == null && _engine.servePause <= 0) {
         _engine.ballX =
             (_engine.ballX + _engine.ballVx * dt * 0.55).clamp(0.02, 0.98);
@@ -256,10 +255,11 @@ class _PongScreenState extends State<PongScreen>
         w == widget.config.localSide;
     return GameResultSummary(
       title: widget.config.playMode == PlayMode.local2P
-          ? '${widget.config.nameFor(w)} VENCEU!'
-          : (isWin ? 'CAMPEÃO NO PONG!' : 'FIM DE JOGO'),
+          ? '${widget.config.nameFor(w)} venceu!'
+          : (isWin ? 'Vitória no Pong!' : 'Fim de jogo!'),
       subtitle: 'Placar final: ${_engine.p1Score} × ${_engine.p2Score}',
-      accentColor: w == PlayerSide.p1 ? ArcadeColors.cyan : ArcadeColors.magenta,
+      accentColor:
+          w == PlayerSide.p1 ? ArcadeColors.primaryBlue : ArcadeColors.coral,
       isWin: isWin,
     );
   }
@@ -267,14 +267,14 @@ class _PongScreenState extends State<PongScreen>
   @override
   Widget build(BuildContext context) {
     final hint = widget.config.playMode == PlayMode.local2P
-        ? 'ARRASTE AS DUAS METADES DA QUADRA (2 DEDOS)'
-        : 'DESLIZE NA QUADRA PARA MOVER SUA RAQUETE';
+        ? 'Arraste nas duas metades da quadra (2 dedos)'
+        : 'Deslize o dedo para mover sua barra';
 
     return GameScaffold(
       session: widget.session,
       config: widget.config,
-      turnLabel: 'ATÉ ${PongEngine.targetScore} PTS',
-      turnColor: ArcadeColors.purple,
+      turnLabel: 'Até ${PongEngine.targetScore} pts',
+      turnColor: ArcadeColors.indigo,
       statusSubtext: hint,
       p1Score: _engine.p1Score,
       p2Score: _engine.p2Score,
@@ -283,29 +283,30 @@ class _PongScreenState extends State<PongScreen>
       onRematch: _handleRematch,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final courtW = math.min(constraints.maxWidth - 20, 440.0);
-          final courtH = math.max(240.0, constraints.maxHeight - 18);
+          final courtW = math.min(constraints.maxWidth - 24, 440.0);
+          final courtH = math.max(240.0, constraints.maxHeight - 20);
 
           return Center(
             child: Container(
               width: courtW,
               height: courtH,
               decoration: BoxDecoration(
-                color: ArcadeColors.bgVoid,
-                borderRadius: BorderRadius.circular(10),
+                color: const Color(0xFF131C31),
+                borderRadius: BorderRadius.circular(18),
                 border: Border.all(
-                  color: ArcadeColors.purple.withValues(alpha: 0.85),
-                  width: 2,
+                  color: const Color(0xFF334155),
+                  width: 3,
                 ),
-                boxShadow: [
+                boxShadow: const [
                   BoxShadow(
-                    color: ArcadeColors.purple.withValues(alpha: 0.2),
-                    blurRadius: 18,
+                    color: Color(0x280F172A),
+                    blurRadius: 16,
+                    offset: Offset(0, 6),
                   ),
                 ],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(15),
                 child: Listener(
                   behavior: HitTestBehavior.opaque,
                   onPointerDown: (e) => _handlePointer(
@@ -349,28 +350,39 @@ class _PongCourtPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Dashed center line
-    final dashPaint = Paint()
-      ..color = ArcadeColors.borderSubtle
+    final linePaint = Paint()
+      ..color = const Color(0xFF334155)
       ..strokeWidth = 2;
+
+    // Center circle
+    canvas.drawCircle(
+      Offset(size.width / 2, size.height / 2),
+      size.width * 0.14,
+      Paint()
+        ..color = const Color(0xFF28354E)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+
+    // Dashed center line
     const dashW = 10.0;
     const gap = 8.0;
-    for (double x = 8; x < size.width - 8; x += dashW + gap) {
+    for (double x = 12; x < size.width - 12; x += dashW + gap) {
       canvas.drawLine(
         Offset(x, size.height / 2),
-        Offset(math.min(x + dashW, size.width - 8), size.height / 2),
-        dashPaint,
+        Offset(math.min(x + dashW, size.width - 12), size.height / 2),
+        linePaint,
       );
     }
 
-    // Center court LED scores
+    // Center court score watermarks
     void drawScore(int score, double yFrac, Color color) {
       final tp = TextPainter(
         text: TextSpan(
           text: '$score',
-          style: ArcadeTheme.pixelTitle(
-            fontSize: 28,
-            color: color.withValues(alpha: 0.24),
+          style: AppTheme.heading(
+            fontSize: 38,
+            color: color.withValues(alpha: 0.25),
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -383,11 +395,13 @@ class _PongCourtPainter extends CustomPainter {
 
     final bottomScore = mirrored ? engine.p2Score : engine.p1Score;
     final topScore = mirrored ? engine.p1Score : engine.p2Score;
-    final bottomColor = mirrored ? ArcadeColors.magenta : ArcadeColors.cyan;
-    final topColor = mirrored ? ArcadeColors.cyan : ArcadeColors.magenta;
+    final bottomColor =
+        mirrored ? ArcadeColors.coral : ArcadeColors.primaryBlue;
+    final topColor =
+        mirrored ? ArcadeColors.primaryBlue : ArcadeColors.coral;
 
-    drawScore(topScore, 0.36, topColor);
-    drawScore(bottomScore, 0.64, bottomColor);
+    drawScore(topScore, 0.34, topColor);
+    drawScore(bottomScore, 0.66, bottomColor);
 
     // Paddles
     void drawPaddle(double normX, double normY, Color color) {
@@ -397,28 +411,30 @@ class _PongCourtPainter extends CustomPainter {
       final cy = _mapY(normY) * size.height;
       final rect = RRect.fromRectAndRadius(
         Rect.fromCenter(center: Offset(cx, cy), width: pw, height: ph),
-        const Radius.circular(6),
+        const Radius.circular(8),
       );
-      final glow = Paint()
-        ..color = color.withValues(alpha: 0.45)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
-      final fill = Paint()..color = color;
-      canvas.drawRRect(rect, glow);
-      canvas.drawRRect(rect, fill);
+      canvas.drawRRect(rect, Paint()..color = color);
+      canvas.drawRRect(
+        rect,
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.35)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
     }
 
-    drawPaddle(engine.p1X, PongEngine.p1Y, ArcadeColors.cyan);
-    drawPaddle(engine.p2X, PongEngine.p2Y, ArcadeColors.magenta);
+    drawPaddle(engine.p1X, PongEngine.p1Y, ArcadeColors.primaryBlue);
+    drawPaddle(engine.p2X, PongEngine.p2Y, ArcadeColors.coral);
 
-    // Ball motion trail
+    // Ball trail
     final r = PongEngine.ballRadius * size.width;
     for (var i = 0; i < trail.length; i++) {
       final pt = trail[i];
-      final alpha = ((i + 1) / (trail.length + 1)) * 0.26;
+      final alpha = ((i + 1) / (trail.length + 1)) * 0.22;
       canvas.drawCircle(
         Offset(pt.dx * size.width, _mapY(pt.dy) * size.height),
         r * (0.55 + 0.35 * (i / math.max(1, trail.length))),
-        Paint()..color = ArcadeColors.amber.withValues(alpha: alpha),
+        Paint()..color = Colors.white.withValues(alpha: alpha),
       );
     }
 
@@ -427,15 +443,8 @@ class _PongCourtPainter extends CustomPainter {
     final by = _mapY(engine.ballY) * size.height;
     canvas.drawCircle(
       Offset(bx, by),
-      r * 1.4,
-      Paint()
-        ..color = ArcadeColors.amber.withValues(alpha: 0.4)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
-    );
-    canvas.drawCircle(
-      Offset(bx, by),
       r,
-      Paint()..color = ArcadeColors.textPrimary,
+      Paint()..color = Colors.white,
     );
   }
 

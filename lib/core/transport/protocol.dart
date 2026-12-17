@@ -14,57 +14,57 @@ enum GameId {
   String get title {
     switch (this) {
       case GameId.battleship:
-        return 'BATALHA NAVAL';
+        return 'Batalha Naval';
       case GameId.checkers:
-        return 'DAMAS CLÁSSICO';
+        return 'Damas';
       case GameId.tictactoe:
-        return 'JOGO DA VELHA';
+        return 'Jogo da Velha';
       case GameId.connect4:
-        return 'LIGUE 4';
+        return 'Ligue 4';
       case GameId.pong:
-        return 'PONG RETRÔ';
+        return 'Pong';
     }
   }
 
   String get subtitle {
     switch (this) {
       case GameId.battleship:
-        return 'Radar 10×10, frota oculta e tiros táticos';
+        return 'Encontre e afunde a frota escondida';
       case GameId.checkers:
-        return 'Captura obrigatória, dama voadora e combos';
+        return 'Tabuleiro clássico com dama voadora';
       case GameId.tictactoe:
-        return 'Duelo rápido 3×3 com placar de série';
+        return 'Partidas rápidas de 3 em linha';
       case GameId.connect4:
-        return 'Fichas neon com gravidade 7×6';
+        return 'Solte as fichas e conecte 4 primeiro';
       case GameId.pong:
-        return 'Arena 60 FPS em tempo real';
+        return 'Rebata a bola em tempo real';
     }
   }
 
   String get modeBadge {
     switch (this) {
       case GameId.pong:
-        return 'TEMPO REAL';
+        return 'Tempo real';
       case GameId.battleship:
       case GameId.checkers:
       case GameId.tictactoe:
       case GameId.connect4:
-        return 'TURNOS';
+        return 'Turnos';
     }
   }
 
   Color get accentColor {
     switch (this) {
       case GameId.battleship:
-        return ArcadeColors.cyan;
+        return ArcadeColors.primaryBlue;
       case GameId.checkers:
-        return ArcadeColors.magenta;
+        return const Color(0xFFB45309);
       case GameId.tictactoe:
-        return ArcadeColors.green;
+        return ArcadeColors.emerald;
       case GameId.connect4:
-        return ArcadeColors.amber;
+        return ArcadeColors.red;
       case GameId.pong:
-        return ArcadeColors.purple;
+        return ArcadeColors.indigo;
     }
   }
 

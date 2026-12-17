@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/audio/chiptune_synth.dart';
 import '../../core/audio/retro_sfx.dart';
@@ -114,11 +114,12 @@ class _LobbyScreenState extends State<LobbyScreen>
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     final session = widget.session;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('SALA MULTIPLAYER P2P'),
+        title: const Text('Jogar Juntos'),
         actions: [
           if (session.isConnected)
             Padding(
@@ -126,9 +127,9 @@ class _LobbyScreenState extends State<LobbyScreen>
               child: Center(
                 child: StatusBadge(
                   text: session.pingMs != null
-                      ? 'PING ${session.pingMs}ms'
-                      : 'CONECTADO',
-                  color: ArcadeColors.green,
+                      ? '${session.pingMs}ms'
+                      : 'Conectado',
+                  color: ArcadeColors.emerald,
                   icon: Icons.wifi_tethering,
                 ),
               ),
@@ -137,7 +138,7 @@ class _LobbyScreenState extends State<LobbyScreen>
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 760),
@@ -145,15 +146,14 @@ class _LobbyScreenState extends State<LobbyScreen>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (!session.isConnected) ...[
-                    // Mode Tabs
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
                       children: [
                         ArcadeButton(
-                          label: 'WI-FI / HOTSPOT',
-                          icon: Icons.wifi_tethering,
-                          color: ArcadeColors.magenta,
+                          label: 'Wi-Fi / Roteador',
+                          icon: Icons.wifi_tethering_rounded,
+                          color: ArcadeColors.coral,
                           filled: _tab == LobbyTab.lan,
                           compact: true,
                           onPressed: () => setState(() {
@@ -162,9 +162,9 @@ class _LobbyScreenState extends State<LobbyScreen>
                           }),
                         ),
                         ArcadeButton(
-                          label: 'BLUETOOTH',
-                          icon: Icons.bluetooth,
-                          color: ArcadeColors.cyan,
+                          label: 'Bluetooth',
+                          icon: Icons.bluetooth_rounded,
+                          color: ArcadeColors.primaryBlue,
                           filled: _tab == LobbyTab.bluetooth,
                           compact: true,
                           onPressed: () => setState(() {
@@ -173,8 +173,8 @@ class _LobbyScreenState extends State<LobbyScreen>
                           }),
                         ),
                         ArcadeButton(
-                          label: 'SIMULADOR P2P',
-                          icon: Icons.hub,
+                          label: 'Simulador',
+                          icon: Icons.hub_rounded,
                           color: ArcadeColors.amber,
                           filled: _tab == LobbyTab.simulator,
                           compact: true,
@@ -185,23 +185,23 @@ class _LobbyScreenState extends State<LobbyScreen>
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                   ],
 
                   if (_errorBanner != null) ...[
                     ArcadePanel(
                       borderColor: ArcadeColors.red,
-                      backgroundColor: ArcadeColors.red.withValues(alpha: 0.12),
+                      backgroundColor: ArcadeColors.red.withValues(alpha: 0.08),
                       child: Row(
                         children: [
-                          const Icon(Icons.error_outline,
+                          const Icon(Icons.error_outline_rounded,
                               color: ArcadeColors.red),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               _errorBanner!,
-                              style: ArcadeTheme.pixelLabel(
-                                  fontSize: 11, color: ArcadeColors.red),
+                              style: AppTheme.body(
+                                  fontSize: 12, color: ArcadeColors.red),
                             ),
                           ),
                         ],
@@ -211,20 +211,20 @@ class _LobbyScreenState extends State<LobbyScreen>
                   ],
 
                   if (session.isConnected)
-                    _buildConnectedReadyRoom(session)
+                    _buildConnectedReadyRoom(session, palette)
                   else if (_tab == LobbyTab.lan)
-                    _buildLanLobby(session)
+                    _buildLanLobby(session, palette)
                   else if (_tab == LobbyTab.bluetooth)
-                    _buildBluetoothLobby(session)
+                    _buildBluetoothLobby(session, palette)
                   else
-                    _buildSimulatorLobby(session),
+                    _buildSimulatorLobby(session, palette),
 
                   const SizedBox(height: 14),
 
-                  // Collapsible Connection Log Terminal
+                  // Collapsible Connection Details
                   ArcadePanel(
-                    borderColor: ArcadeColors.borderSubtle,
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -233,34 +233,35 @@ class _LobbyScreenState extends State<LobbyScreen>
                               setState(() => _logsExpanded = !_logsExpanded),
                           child: Row(
                             children: [
-                              const Icon(Icons.terminal,
-                                  size: 16, color: ArcadeColors.green),
+                              Icon(Icons.info_outline_rounded,
+                                  size: 18, color: palette.textSecondary),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  'LOG DE CONEXÃO (${session.logs.length})',
-                                  style: ArcadeTheme.pixelLabel(
-                                      fontSize: 11, color: ArcadeColors.green),
+                                  'Detalhes da conexão (${session.logs.length})',
+                                  style: AppTheme.label(
+                                      fontSize: 12,
+                                      color: palette.textSecondary),
                                 ),
                               ),
                               Icon(
                                 _logsExpanded
-                                    ? Icons.expand_less
-                                    : Icons.expand_more,
-                                color: ArcadeColors.textMuted,
+                                    ? Icons.expand_less_rounded
+                                    : Icons.expand_more_rounded,
+                                color: palette.textSecondary,
                               ),
                             ],
                           ),
                         ),
                         if (_logsExpanded) ...[
-                          const Divider(color: ArcadeColors.borderSubtle),
+                          Divider(color: palette.border),
                           ConstrainedBox(
-                            constraints: const BoxConstraints(maxHeight: 160),
+                            constraints: const BoxConstraints(maxHeight: 150),
                             child: session.logs.isEmpty
                                 ? Text(
                                     'Nenhum evento registrado ainda.',
-                                    style: ArcadeTheme.terminalMono(
-                                        color: ArcadeColors.textMuted),
+                                    style: AppTheme.caption(
+                                        color: palette.textSecondary),
                                   )
                                 : ListView.builder(
                                     shrinkWrap: true,
@@ -268,11 +269,15 @@ class _LobbyScreenState extends State<LobbyScreen>
                                     itemBuilder: (_, i) {
                                       final item = session
                                           .logs[session.logs.length - 1 - i];
-                                      return Text(
-                                        item,
-                                        style: ArcadeTheme.terminalMono(
-                                          fontSize: 16,
-                                          color: ArcadeColors.green,
+                                      return Padding(
+                                        padding:
+                                            const EdgeInsets.only(bottom: 2),
+                                        child: Text(
+                                          item,
+                                          style: AppTheme.caption(
+                                            fontSize: 11,
+                                            color: palette.textSecondary,
+                                          ),
                                         ),
                                       );
                                     },
@@ -296,9 +301,9 @@ class _LobbyScreenState extends State<LobbyScreen>
       children: [
         Expanded(
           child: ArcadeButton(
-            label: 'CRIAR SALA',
-            icon: Icons.radar,
-            color: ArcadeColors.cyan,
+            label: 'Criar Sala',
+            icon: Icons.add_circle_outline_rounded,
+            color: ArcadeColors.primaryBlue,
             filled: _isHostSubTab,
             compact: true,
             onPressed: () => setState(() => _isHostSubTab = true),
@@ -307,9 +312,9 @@ class _LobbyScreenState extends State<LobbyScreen>
         const SizedBox(width: 8),
         Expanded(
           child: ArcadeButton(
-            label: 'ENTRAR EM SALA',
-            icon: Icons.search,
-            color: ArcadeColors.magenta,
+            label: 'Entrar na Sala',
+            icon: Icons.login_rounded,
+            color: ArcadeColors.coral,
             filled: !_isHostSubTab,
             compact: true,
             onPressed: () => setState(() => _isHostSubTab = false),
@@ -319,7 +324,7 @@ class _LobbyScreenState extends State<LobbyScreen>
     );
   }
 
-  Widget _buildLanLobby(SessionController session) {
+  Widget _buildLanLobby(SessionController session, AppPalette palette) {
     final isHosting =
         session.connectionState == TransportConnectionState.hosting &&
             session.activeTransportKind == TransportKind.lan;
@@ -336,51 +341,59 @@ class _LobbyScreenState extends State<LobbyScreen>
         const SizedBox(height: 12),
         if (_isHostSubTab) ...[
           ArcadePanel(
-            borderColor: ArcadeColors.magenta.withValues(alpha: 0.7),
+            borderColor: isHosting ? ArcadeColors.emerald : null,
             glow: isHosting,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.router, color: ArcadeColors.magenta),
-                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: ArcadeColors.coral.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.router_rounded,
+                          color: ArcadeColors.coral),
+                    ),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'ROTEAMENTO / WI-FI / HOTSPOT',
-                        style: ArcadeTheme.pixelTitle(
-                            fontSize: 11, color: ArcadeColors.magenta),
+                        'Wi-Fi ou Roteador do Celular',
+                        style: AppTheme.title(
+                            fontSize: 15, color: palette.textPrimary),
                       ),
                     ),
                     if (isHosting)
                       const StatusBadge(
-                          text: 'SALA ABERTA', color: ArcadeColors.green),
+                          text: 'Aberta', color: ArcadeColors.emerald),
                   ],
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Ative o Roteador Wi-Fi (Hotspot) em um celular e conecte o outro nele, ou conecte ambos na mesma rede Wi-Fi.',
-                  style: ArcadeTheme.pixelLabel(
-                      fontSize: 11, color: ArcadeColors.textMuted),
+                  'Conectem os dois celulares no mesmo Wi-Fi, ou liguem o Roteador (Hotspot) em um celular e conectem o outro nele.',
+                  style: AppTheme.body(
+                      fontSize: 13, color: palette.textSecondary),
                 ),
                 if (kIsWeb) ...[
                   const SizedBox(height: 8),
                   const StatusBadge(
-                    text: 'NAVEGADOR: USE O APK ANDROID OU SIMULADOR P2P',
+                    text: 'No navegador use a aba Simulador ou instale o APK',
                     color: ArcadeColors.amber,
                   ),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
                     ArcadeButton(
                       label: isHosting
-                          ? 'REINICIAR SALA'
-                          : 'ABRIR SALA WI-FI / HOTSPOT',
-                      icon: Icons.wifi_tethering,
-                      color: ArcadeColors.magenta,
+                          ? 'Reiniciar Sala'
+                          : 'Abrir Sala Wi-Fi',
+                      icon: Icons.wifi_tethering_rounded,
+                      color: ArcadeColors.coral,
                       filled: !isHosting,
                       onPressed: _busy
                           ? null
@@ -388,17 +401,17 @@ class _LobbyScreenState extends State<LobbyScreen>
                     ),
                     if (isHosting)
                       ArcadeButton(
-                        label: 'FECHAR SALA',
-                        icon: Icons.stop_circle_outlined,
+                        label: 'Fechar Sala',
+                        icon: Icons.close_rounded,
                         color: ArcadeColors.red,
                         onPressed: () => session.closeTransport(),
                       ),
                   ],
                 ),
                 if (isHosting) ...[
-                  const SizedBox(height: 14),
-                  const Divider(color: ArcadeColors.borderSubtle),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 16),
+                  Divider(color: palette.border),
+                  const SizedBox(height: 12),
                   Center(
                     child: Column(
                       children: [
@@ -411,10 +424,10 @@ class _LobbyScreenState extends State<LobbyScreen>
                           const SizedBox(height: 10),
                           SelectableText(
                             'IP: $ip:${session.activeHostPort}',
-                            style: ArcadeTheme.pixelTitle(
-                                fontSize: 12, color: ArcadeColors.cyan),
+                            style: AppTheme.title(
+                                fontSize: 15, color: ArcadeColors.primaryBlue),
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 8),
                           if (code != null)
                             Wrap(
                               spacing: 8,
@@ -422,12 +435,12 @@ class _LobbyScreenState extends State<LobbyScreen>
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 StatusBadge(
-                                  text: 'CÓDIGO: $code',
+                                  text: 'Código: $code',
                                   color: ArcadeColors.amber,
                                 ),
                                 ArcadeButton(
-                                  label: 'COPIAR CÓDIGO',
-                                  icon: Icons.copy,
+                                  label: 'Copiar código',
+                                  icon: Icons.copy_rounded,
                                   compact: true,
                                   color: ArcadeColors.amber,
                                   onPressed: () => _copyText(code, 'Código'),
@@ -436,17 +449,17 @@ class _LobbyScreenState extends State<LobbyScreen>
                             ),
                         ] else ...[
                           Text(
-                            'Nenhum IP Wi-Fi/Hotspot detectado. Verifique se o Wi-Fi ou Roteador está ativo.',
+                            'Nenhum IP local encontrado. Confira se o Wi-Fi ou Roteador está ligado.',
                             textAlign: TextAlign.center,
-                            style: ArcadeTheme.pixelLabel(
-                                fontSize: 11, color: ArcadeColors.amber),
+                            style: AppTheme.body(
+                                fontSize: 12, color: ArcadeColors.amber),
                           ),
                         ],
                         const SizedBox(height: 12),
                         _RadarPulseBar(
                           animation: _radarAnim,
-                          label: 'AGUARDANDO JOGADOR 2 CONECTAR...',
-                          color: ArcadeColors.green,
+                          label: 'Aguardando outro jogador entrar...',
+                          color: ArcadeColors.emerald,
                         ),
                       ],
                     ),
@@ -457,14 +470,13 @@ class _LobbyScreenState extends State<LobbyScreen>
           ),
         ] else ...[
           ArcadePanel(
-            borderColor: ArcadeColors.cyan.withValues(alpha: 0.7),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'CONEXÃO DIRETA POR IP OU CÓDIGO',
-                  style: ArcadeTheme.pixelTitle(
-                      fontSize: 11, color: ArcadeColors.cyan),
+                  'Entrar usando IP ou Código',
+                  style: AppTheme.title(
+                      fontSize: 15, color: palette.textPrimary),
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -472,7 +484,8 @@ class _LobbyScreenState extends State<LobbyScreen>
                     Expanded(
                       child: TextField(
                         controller: _manualAddressCtrl,
-                        style: ArcadeTheme.pixelLabel(fontSize: 12),
+                        style: AppTheme.body(
+                            fontSize: 13, color: palette.textPrimary),
                         decoration: const InputDecoration(
                           hintText: '192.168.43.1 ou RL-C0A8-2B01',
                         ),
@@ -480,9 +493,9 @@ class _LobbyScreenState extends State<LobbyScreen>
                     ),
                     const SizedBox(width: 8),
                     ArcadeButton(
-                      label: 'ENTRAR',
-                      icon: Icons.login,
-                      color: ArcadeColors.cyan,
+                      label: 'Entrar',
+                      icon: Icons.login_rounded,
+                      color: ArcadeColors.primaryBlue,
                       filled: true,
                       onPressed: _busy
                           ? null
@@ -492,20 +505,24 @@ class _LobbyScreenState extends State<LobbyScreen>
                   ],
                 ),
                 const SizedBox(height: 14),
-                const Divider(color: ArcadeColors.borderSubtle),
+                Divider(color: palette.border),
                 const SizedBox(height: 10),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'SALAS DETECTADAS NA REDE',
-                      style: ArcadeTheme.pixelLabel(
-                          fontSize: 11, color: ArcadeColors.textMuted),
+                    Expanded(
+                      child: Text(
+                        'Salas na mesma rede',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.label(
+                            fontSize: 13, color: palette.textSecondary),
+                      ),
                     ),
+                    const SizedBox(width: 8),
                     ArcadeButton(
-                      label: isDiscovering ? 'BUSCANDO...' : 'BUSCAR SALAS',
-                      icon: Icons.radar,
-                      color: ArcadeColors.magenta,
+                      label: isDiscovering ? 'Buscando...' : 'Buscar Salas',
+                      icon: Icons.search_rounded,
+                      color: ArcadeColors.coral,
                       compact: true,
                       onPressed: _busy
                           ? null
@@ -520,8 +537,8 @@ class _LobbyScreenState extends State<LobbyScreen>
                     padding: const EdgeInsets.only(bottom: 10),
                     child: _RadarPulseBar(
                       animation: _radarAnim,
-                      label: 'ESCANEANDO PORTA UDP 45454...',
-                      color: ArcadeColors.magenta,
+                      label: 'Procurando salas próximas...',
+                      color: ArcadeColors.coral,
                     ),
                   ),
                 _PeerList(
@@ -539,7 +556,7 @@ class _LobbyScreenState extends State<LobbyScreen>
     );
   }
 
-  Widget _buildBluetoothLobby(SessionController session) {
+  Widget _buildBluetoothLobby(SessionController session, AppPalette palette) {
     final isHosting =
         session.connectionState == TransportConnectionState.hosting &&
             session.activeTransportKind == TransportKind.bluetooth;
@@ -553,29 +570,38 @@ class _LobbyScreenState extends State<LobbyScreen>
         _buildHostClientSwitch(),
         const SizedBox(height: 12),
         ArcadePanel(
-          borderColor: ArcadeColors.cyan.withValues(alpha: 0.75),
+          borderColor:
+              (isHosting || isDiscovering) ? ArcadeColors.primaryBlue : null,
           glow: isHosting || isDiscovering,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.bluetooth, color: ArcadeColors.cyan),
-                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: ArcadeColors.primaryBlue.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.bluetooth_rounded,
+                        color: ArcadeColors.primaryBlue),
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'CONEXÃO DIRETA BLUETOOTH',
-                      style: ArcadeTheme.pixelTitle(
-                          fontSize: 11, color: ArcadeColors.cyan),
+                      'Conexão via Bluetooth',
+                      style: AppTheme.title(
+                          fontSize: 15, color: palette.textPrimary),
                     ),
                   ),
                   StatusBadge(
                     text: session.bluetoothAvailable
-                        ? (session.bluetoothEnabled ? 'ATIVO' : 'DESLIGADO')
-                        : 'INDISPONÍVEL',
+                        ? (session.bluetoothEnabled ? 'Ligado' : 'Desligado')
+                        : 'Indisponível',
                     color: session.bluetoothAvailable
                         ? (session.bluetoothEnabled
-                            ? ArcadeColors.green
+                            ? ArcadeColors.emerald
                             : ArcadeColors.amber)
                         : ArcadeColors.red,
                   ),
@@ -585,11 +611,11 @@ class _LobbyScreenState extends State<LobbyScreen>
               Text(
                 session.bluetoothAvailable
                     ? 'Jogue sem internet e sem roteador! Um aparelho cria a sala e fica visível; o outro procura e conecta.'
-                    : 'Adaptador Bluetooth nativo indisponível neste dispositivo/navegador. No Android físico, instale o APK ou use o Simulador P2P.',
-                style: ArcadeTheme.pixelLabel(
-                    fontSize: 11, color: ArcadeColors.textMuted),
+                    : 'Bluetooth nativo não está disponível neste navegador. Para jogar via Bluetooth, instale o APK no celular Android.',
+                style:
+                    AppTheme.body(fontSize: 13, color: palette.textSecondary),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               if (_isHostSubTab) ...[
                 Wrap(
                   spacing: 8,
@@ -597,10 +623,10 @@ class _LobbyScreenState extends State<LobbyScreen>
                   children: [
                     ArcadeButton(
                       label: isHosting
-                          ? 'SALA BLUETOOTH ATIVA'
-                          : 'ABRIR SALA BLUETOOTH',
-                      icon: Icons.bluetooth_connected,
-                      color: ArcadeColors.cyan,
+                          ? 'Sala Bluetooth Ativa'
+                          : 'Abrir Sala Bluetooth',
+                      icon: Icons.bluetooth_connected_rounded,
+                      color: ArcadeColors.primaryBlue,
                       filled: !isHosting,
                       onPressed: _busy
                           ? null
@@ -609,8 +635,8 @@ class _LobbyScreenState extends State<LobbyScreen>
                     ),
                     if (isHosting)
                       ArcadeButton(
-                        label: 'CANCELAR',
-                        icon: Icons.close,
+                        label: 'Cancelar',
+                        icon: Icons.close_rounded,
                         color: ArcadeColors.red,
                         onPressed: () => session.closeTransport(),
                       ),
@@ -620,17 +646,17 @@ class _LobbyScreenState extends State<LobbyScreen>
                   const SizedBox(height: 12),
                   _RadarPulseBar(
                     animation: _radarAnim,
-                    label: 'APARELHO VISÍVEL — AGUARDANDO PAREAMENTO...',
-                    color: ArcadeColors.cyan,
+                    label: 'Aparelho visível — aguardando conexão...',
+                    color: ArcadeColors.primaryBlue,
                   ),
                 ],
               ] else ...[
                 ArcadeButton(
                   label: isDiscovering
-                      ? 'PROCURANDO APARELHOS...'
-                      : 'PROCURAR APARELHOS BLUETOOTH',
-                  icon: Icons.bluetooth_searching,
-                  color: ArcadeColors.cyan,
+                      ? 'Procurando aparelhos...'
+                      : 'Procurar Aparelhos',
+                  icon: Icons.bluetooth_searching_rounded,
+                  color: ArcadeColors.primaryBlue,
                   filled: !isDiscovering,
                   onPressed: _busy
                       ? null
@@ -643,14 +669,14 @@ class _LobbyScreenState extends State<LobbyScreen>
                     padding: const EdgeInsets.only(bottom: 10),
                     child: _RadarPulseBar(
                       animation: _radarAnim,
-                      label: 'ESCANEANDO BLUETOOTH PRÓXIMO...',
-                      color: ArcadeColors.cyan,
+                      label: 'Procurando celulares próximos...',
+                      color: ArcadeColors.primaryBlue,
                     ),
                   ),
                 _PeerList(
                   peers: session.discoveredPeers,
                   emptyText:
-                      'Toque em PROCURAR APARELHOS para listar dispositivos pareados e próximos.',
+                      'Toque em "Procurar Aparelhos" para listar celulares pareados e próximos.',
                   onConnect: (peer) =>
                       _runGuarded(() => session.connectPeer(peer)),
                 ),
@@ -662,37 +688,42 @@ class _LobbyScreenState extends State<LobbyScreen>
     );
   }
 
-  Widget _buildSimulatorLobby(SessionController session) {
+  Widget _buildSimulatorLobby(SessionController session, AppPalette palette) {
     return ArcadePanel(
-      borderColor: ArcadeColors.amber.withValues(alpha: 0.75),
-      glow: true,
+      borderColor: ArcadeColors.amber.withValues(alpha: 0.45),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              const Icon(Icons.hub, color: ArcadeColors.amber),
-              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: ArcadeColors.amber.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.hub_rounded, color: ArcadeColors.amber),
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'SIMULADOR DE PROTOCOLO P2P',
-                  style: ArcadeTheme.pixelTitle(
-                      fontSize: 11, color: ArcadeColors.amber),
+                  'Simulador de Partida em Rede',
+                  style: AppTheme.title(
+                      fontSize: 15, color: palette.textPrimary),
                 ),
               ),
-              const StatusBadge(text: 'LOOPBACK', color: ArcadeColors.amber),
+              const StatusBadge(text: 'Local', color: ArcadeColors.amber),
             ],
           ),
           const SizedBox(height: 10),
           Text(
-            'Cria um par real de transporte P2P em memória com handshake, medição de ping, seleção de cartucho, emotes e pronto sincronizado em um único aparelho.',
-            style: ArcadeTheme.pixelLabel(
-                fontSize: 11, color: ArcadeColors.textMuted),
+            'Simula uma sala multiplayer completa em um único aparelho, com robô amigo, medição de ping, reações e todos os 5 jogos.',
+            style: AppTheme.body(fontSize: 13, color: palette.textSecondary),
           ),
           const SizedBox(height: 14),
           ArcadeButton(
-            label: 'CONECTAR PAR SIMULADO',
-            icon: Icons.bolt,
+            label: 'Conectar Simulador',
+            icon: Icons.bolt_rounded,
             color: ArcadeColors.amber,
             filled: true,
             onPressed: _busy
@@ -704,10 +735,13 @@ class _LobbyScreenState extends State<LobbyScreen>
     );
   }
 
-  Widget _buildConnectedReadyRoom(SessionController session) {
+  Widget _buildConnectedReadyRoom(
+    SessionController session,
+    AppPalette palette,
+  ) {
     final isHost = session.localSide == PlayerSide.p1;
     final p1Name =
-        isHost ? session.playerName : (session.remotePlayerName ?? 'Host P1');
+        isHost ? session.playerName : (session.remotePlayerName ?? 'Host');
     final p2Name =
         isHost ? (session.remotePlayerName ?? 'Jogador 2') : session.playerName;
     final p1Ready = isHost ? session.localReady : session.remoteReady;
@@ -717,7 +751,7 @@ class _LobbyScreenState extends State<LobbyScreen>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ArcadePanel(
-          borderColor: ArcadeColors.green,
+          borderColor: ArcadeColors.emerald,
           glow: true,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -725,17 +759,21 @@ class _LobbyScreenState extends State<LobbyScreen>
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  StatusBadge(
-                    text:
-                        'SALA CONECTADA (${session.activeTransportKind?.shortTag ?? "P2P"})',
-                    color: ArcadeColors.green,
-                    icon: Icons.link,
+                  Flexible(
+                    child: StatusBadge(
+                      text:
+                          'Sala Conectada (${session.activeTransportKind?.label ?? "P2P"})',
+                      color: ArcadeColors.emerald,
+                      icon: Icons.check_circle_rounded,
+                    ),
                   ),
-                  if (session.pingMs != null)
+                  if (session.pingMs != null) ...[
+                    const SizedBox(width: 8),
                     StatusBadge(
                       text: '${session.pingMs}ms',
-                      color: ArcadeColors.cyan,
+                      color: ArcadeColors.primaryBlue,
                     ),
+                  ],
                 ],
               ),
               const SizedBox(height: 12),
@@ -743,19 +781,19 @@ class _LobbyScreenState extends State<LobbyScreen>
                 children: [
                   Expanded(
                     child: _ReadyPlayerCard(
-                      side: 'P1 (HOST)',
+                      side: 'Anfitrião (P1)',
                       name: p1Name,
                       ready: p1Ready,
-                      color: ArcadeColors.cyan,
+                      color: ArcadeColors.primaryBlue,
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: _ReadyPlayerCard(
-                      side: 'P2 (CONVIDADO)',
+                      side: 'Convidado (P2)',
                       name: p2Name,
                       ready: p2Ready,
-                      color: ArcadeColors.magenta,
+                      color: ArcadeColors.coral,
                     ),
                   ),
                 ],
@@ -764,27 +802,28 @@ class _LobbyScreenState extends State<LobbyScreen>
                 const SizedBox(height: 10),
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
-                    color: ArcadeColors.amber.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: ArcadeColors.amber),
+                    color: ArcadeColors.amber.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                        color: ArcadeColors.amber.withValues(alpha: 0.45)),
                   ),
                   child: Text(
                     '${_visibleEmote!.sender}: ${_visibleEmote!.emote}',
                     textAlign: TextAlign.center,
-                    style: ArcadeTheme.pixelLabel(
-                        fontSize: 11, color: ArcadeColors.amber),
+                    style: AppTheme.label(
+                        fontSize: 12, color: ArcadeColors.amber),
                   ),
                 ),
               ],
               const SizedBox(height: 14),
               Text(
                 isHost
-                    ? 'ESCOLHA O JOGO DA PARTIDA:'
-                    : 'JOGO SELECIONADO PELO HOST:',
-                style: ArcadeTheme.pixelLabel(
-                    fontSize: 11, color: ArcadeColors.textMuted),
+                    ? 'Escolha o jogo da partida:'
+                    : 'Jogo escolhido pelo anfitrião:',
+                style: AppTheme.label(
+                    fontSize: 13, color: palette.textSecondary),
               ),
               const SizedBox(height: 8),
               Wrap(
@@ -805,9 +844,9 @@ class _LobbyScreenState extends State<LobbyScreen>
               ),
               const SizedBox(height: 14),
               Text(
-                'EMOTES RÁPIDOS:',
-                style: ArcadeTheme.pixelLabel(
-                    fontSize: 10, color: ArcadeColors.textMuted),
+                'Enviar reação:',
+                style: AppTheme.caption(
+                    fontSize: 12, color: palette.textSecondary),
               ),
               const SizedBox(height: 6),
               Wrap(
@@ -828,19 +867,19 @@ class _LobbyScreenState extends State<LobbyScreen>
                 runSpacing: 10,
                 children: [
                   ArcadeButton(
-                    label: session.localReady ? 'PRONTO ✓' : 'ESTOU PRONTO',
+                    label: session.localReady ? 'Pronto ✓' : 'Estou Pronto',
                     icon: session.localReady
-                        ? Icons.check_circle
-                        : Icons.radio_button_unchecked,
-                    color: ArcadeColors.green,
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    color: ArcadeColors.emerald,
                     filled: session.localReady,
                     onPressed: session.toggleReady,
                   ),
                   if (isHost)
                     ArcadeButton(
-                      label: 'INICIAR PARTIDA',
-                      icon: Icons.play_arrow,
-                      color: ArcadeColors.cyan,
+                      label: 'Começar Jogo',
+                      icon: Icons.play_arrow_rounded,
+                      color: ArcadeColors.primaryBlue,
                       filled: true,
                       onPressed: () {
                         RetroSfx.play(RetroSound.connect);
@@ -848,8 +887,8 @@ class _LobbyScreenState extends State<LobbyScreen>
                       },
                     ),
                   ArcadeButton(
-                    label: 'DESCONECTAR',
-                    icon: Icons.link_off,
+                    label: 'Sair da Sala',
+                    icon: Icons.logout_rounded,
                     color: ArcadeColors.red,
                     onPressed: () => session.closeTransport(),
                   ),
@@ -878,14 +917,15 @@ class _ReadyPlayerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: ArcadeColors.bgCard,
-        borderRadius: BorderRadius.circular(8),
+        color: palette.bgSubtle,
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: ready ? ArcadeColors.green : color.withValues(alpha: 0.65),
-          width: 1.5,
+          color: ready ? ArcadeColors.emerald : palette.border,
+          width: ready ? 1.6 : 1.0,
         ),
       ),
       child: Column(
@@ -893,19 +933,20 @@ class _ReadyPlayerCard extends StatelessWidget {
         children: [
           Text(
             side,
-            style: ArcadeTheme.pixelLabel(fontSize: 9, color: color),
+            style: AppTheme.caption(
+                fontSize: 11, color: color, fontWeight: FontWeight.w700),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 3),
           Text(
             name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: ArcadeTheme.pixelTitle(fontSize: 10),
+            style: AppTheme.title(fontSize: 14, color: palette.textPrimary),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           StatusBadge(
-            text: ready ? 'PRONTO' : 'AGUARDANDO',
-            color: ready ? ArcadeColors.green : ArcadeColors.amber,
+            text: ready ? 'Pronto' : 'Aguardando',
+            color: ready ? ArcadeColors.emerald : ArcadeColors.amber,
           ),
         ],
       ),
@@ -926,19 +967,19 @@ class _PeerList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     if (peers.isEmpty) {
       return Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: ArcadeColors.bgVoid,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: ArcadeColors.borderSubtle),
+          color: palette.bgSubtle,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: palette.border),
         ),
         child: Text(
           emptyText,
           textAlign: TextAlign.center,
-          style: ArcadeTheme.pixelLabel(
-              fontSize: 11, color: ArcadeColors.textMuted),
+          style: AppTheme.body(fontSize: 12, color: palette.textSecondary),
         ),
       );
     }
@@ -948,19 +989,19 @@ class _PeerList extends StatelessWidget {
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: ArcadeColors.bgCard,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: ArcadeColors.cyan.withValues(alpha: 0.6)),
+              color: palette.bgSubtle,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: palette.border),
             ),
             child: Row(
               children: [
                 Icon(
                   peer.kind == TransportKind.bluetooth
-                      ? Icons.bluetooth
-                      : Icons.wifi,
-                  color: ArcadeColors.cyan,
+                      ? Icons.bluetooth_rounded
+                      : Icons.wifi_rounded,
+                  color: ArcadeColors.primaryBlue,
                   size: 20,
                 ),
                 const SizedBox(width: 10),
@@ -972,7 +1013,8 @@ class _PeerList extends StatelessWidget {
                         peer.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: ArcadeTheme.pixelLabel(fontSize: 12),
+                        style: AppTheme.label(
+                            fontSize: 13, color: palette.textPrimary),
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -981,16 +1023,16 @@ class _PeerList extends StatelessWidget {
                             : '${peer.address ?? ""}:${peer.port ?? 45455} • ${peer.gameTitle ?? ""}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: ArcadeTheme.pixelLabel(
-                            fontSize: 10, color: ArcadeColors.textMuted),
+                        style: AppTheme.caption(
+                            fontSize: 11, color: palette.textSecondary),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(width: 8),
                 ArcadeButton(
-                  label: 'CONECTAR',
-                  color: ArcadeColors.green,
+                  label: 'Conectar',
+                  color: ArcadeColors.emerald,
                   filled: true,
                   compact: true,
                   onPressed: () => onConnect(peer),
@@ -1021,22 +1063,22 @@ class _RadarPulseBar extends StatelessWidget {
       animation: animation,
       builder: (_, _) {
         return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.08 + 0.08 * animation.value),
-            borderRadius: BorderRadius.circular(6),
+            color: color.withValues(alpha: 0.08 + 0.06 * animation.value),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: color.withValues(alpha: 0.45 + 0.45 * animation.value),
+              color: color.withValues(alpha: 0.35 + 0.35 * animation.value),
             ),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               SizedBox(
-                width: 14,
-                height: 14,
+                width: 15,
+                height: 15,
                 child: CircularProgressIndicator(
-                  strokeWidth: 2,
+                  strokeWidth: 2.2,
                   color: color,
                 ),
               ),
@@ -1046,7 +1088,7 @@ class _RadarPulseBar extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: ArcadeTheme.pixelLabel(fontSize: 10, color: color),
+                  style: AppTheme.label(fontSize: 12, color: color),
                 ),
               ),
             ],

@@ -136,7 +136,7 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
     _awaitingShotResult = false;
     _localRematch = false;
     _remoteRematch = false;
-    _statusNotice = 'Posicione seus 5 navios no radar.';
+    _statusNotice = 'Posicione seus 5 navios no tabuleiro.';
     if (mounted) setState(() {});
   }
 
@@ -151,8 +151,8 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
           _phase = _BsPhase.playing;
           _match.currentTurn = PlayerSide.p1;
           _statusNotice = widget.config.localSide == PlayerSide.p1
-              ? 'Batalha iniciada! Sua vez de atirar.'
-              : 'Batalha iniciada! Aguardando disparo de P1.';
+              ? 'Tudo pronto! Sua vez de atacar.'
+              : 'Tudo pronto! Aguardando jogada de P1.';
           RetroSfx.play(RetroSound.connect);
         }
       });
@@ -182,11 +182,11 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
           _statusNotice = 'Seu ${outcome.sunkShip!.spec.name} foi afundado!';
         } else if (outcome.isHit) {
           RetroSfx.play(RetroSound.hit);
-          _statusNotice = 'Inimigo acertou seu navio em ${_coordLabel(r, c)}!';
+          _statusNotice = 'Seu navio foi atingido em ${_coordLabel(r, c)}!';
         } else {
           RetroSfx.play(RetroSound.splash);
           _match.currentTurn = widget.config.localSide;
-          _statusNotice = 'Inimigo errou em ${_coordLabel(r, c)}. Sua vez!';
+          _statusNotice = 'Tiro na água em ${_coordLabel(r, c)}. Sua vez!';
         }
 
         if (outcome.allSunk) {
@@ -222,14 +222,14 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
         _awaitingShotResult = false;
         if (sunkName != null) {
           RetroSfx.play(RetroSound.sunk);
-          _statusNotice = 'AFUNDOU $sunkName! Continue atirando!';
+          _statusNotice = 'Afundou $sunkName! Continue atacando!';
         } else if (isHit) {
           RetroSfx.play(RetroSound.hit);
-          _statusNotice = 'ACERTO em ${_coordLabel(r, c)}! Atire novamente!';
+          _statusNotice = 'Acertou em ${_coordLabel(r, c)}! Jogue novamente!';
         } else {
           RetroSfx.play(RetroSound.splash);
           _match.currentTurn = widget.config.localSide.opponent;
-          _statusNotice = 'ÁGUA em ${_coordLabel(r, c)}. Vez do rival.';
+          _statusNotice = 'Água em ${_coordLabel(r, c)}. Vez do outro jogador.';
         }
 
         if (allSunk) {
@@ -261,7 +261,6 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
     final spec = kBattleshipFleet[_selectedShipIdx];
     if (board.placeShip(spec, r, c, _horizontal)) {
       RetroSfx.play(RetroSound.move);
-      // Advance to next unplaced ship automatically
       for (var i = 0; i < kBattleshipFleet.length; i++) {
         final idx = (_selectedShipIdx + 1 + i) % kBattleshipFleet.length;
         if (board.shipById(kBattleshipFleet[idx].id) == null) {
@@ -269,9 +268,9 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
           break;
         }
       }
-      setState(() => _statusNotice = '${spec.name} posicionado em ${_coordLabel(r, c)}.');
+      setState(() => _statusNotice = '${spec.name} colocado em ${_coordLabel(r, c)}.');
     } else {
-      setState(() => _statusNotice = 'Posição inválida para ${spec.name} (${spec.length} casas).');
+      setState(() => _statusNotice = 'Não cabe aqui para ${spec.name} (${spec.length} casas).');
     }
   }
 
@@ -300,7 +299,7 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
       setState(() {
         _phase = _BsPhase.playing;
         _match.currentTurn = PlayerSide.p1;
-        _statusNotice = 'Batalha iniciada! Ataque o radar inimigo.';
+        _statusNotice = 'Partida iniciada! Toque no radar para atacar.';
       });
     } else if (widget.config.playMode == PlayMode.local2P) {
       if (_phase == _BsPhase.placingP1) {
@@ -308,15 +307,15 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
           _phase = _BsPhase.placingP2;
           _selectedShipIdx = 0;
           _passCurtain = true;
-          _passMessage = 'PASSE O APARELHO PARA JOGADOR 2\nPOSICIONAR A FROTA';
+          _passMessage = 'Passe o celular para o Jogador 2 posicionar a frota';
         });
       } else {
         setState(() {
           _phase = _BsPhase.playing;
           _match.currentTurn = PlayerSide.p1;
           _passCurtain = true;
-          _passMessage = 'PASSE O APARELHO PARA JOGADOR 1\nINICIAR O ATAQUE';
-          _statusNotice = 'Turno de P1! Selecione uma coordenada.';
+          _passMessage = 'Passe o celular para o Jogador 1 começar';
+          _statusNotice = 'Vez do Jogador 1! Escolha um alvo.';
         });
       }
     } else {
@@ -329,11 +328,11 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
           _phase = _BsPhase.playing;
           _match.currentTurn = PlayerSide.p1;
           _statusNotice = widget.config.localSide == PlayerSide.p1
-              ? 'Ambos prontos! Sua vez de atirar.'
-              : 'Ambos prontos! P1 atira primeiro.';
+              ? 'Ambos prontos! Sua vez de atacar.'
+              : 'Ambos prontos! P1 começa atacando.';
         } else {
           _phase = _BsPhase.waitingRemoteReady;
-          _statusNotice = 'Frota pronta! Aguardando oponente posicionar...';
+          _statusNotice = 'Frota pronta! Aguardando o outro jogador...';
         }
       });
     }
@@ -350,11 +349,11 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
       _playShotSfx(outcome);
       setState(() {
         if (outcome.sunkShip != null) {
-          _statusNotice = 'AFUNDOU ${outcome.sunkShip!.spec.name}! Atire de novo!';
+          _statusNotice = 'Afundou ${outcome.sunkShip!.spec.name}! Ataque de novo!';
         } else if (outcome.isHit) {
-          _statusNotice = 'ACERTOU em ${_coordLabel(r, c)}! Atire de novo!';
+          _statusNotice = 'Acertou em ${_coordLabel(r, c)}! Ataque de novo!';
         } else {
-          _statusNotice = 'ÁGUA em ${_coordLabel(r, c)}. CPU mirando...';
+          _statusNotice = 'Água em ${_coordLabel(r, c)}. Vez do robô...';
         }
         if (_match.winner != null) {
           _phase = _BsPhase.gameOver;
@@ -376,13 +375,13 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
           RetroSfx.play(RetroSound.win);
         } else if (outcome.isHit) {
           _statusNotice = outcome.sunkShip != null
-              ? 'AFUNDOU ${outcome.sunkShip!.spec.name}! Jogue novamente!'
-              : 'ACERTOU! Jogue novamente!';
+              ? 'Afundou ${outcome.sunkShip!.spec.name}! Jogue novamente!'
+              : 'Acertou! Jogue novamente!';
         } else {
           final next = _match.currentTurn;
           _passCurtain = true;
           _passMessage =
-              'ÁGUA EM ${_coordLabel(r, c)}!\nPASSE PARA ${next == PlayerSide.p1 ? "JOGADOR 1" : "JOGADOR 2"}';
+              'Água em ${_coordLabel(r, c)}! Passe o celular para ${next == PlayerSide.p1 ? "Jogador 1" : "Jogador 2"}';
           _statusNotice = 'Vez de ${next.shortLabel}!';
         }
       });
@@ -392,7 +391,7 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
       }
       setState(() {
         _awaitingShotResult = true;
-        _statusNotice = 'Disparo enviado para ${_coordLabel(r, c)}...';
+        _statusNotice = 'Disparando em ${_coordLabel(r, c)}...';
       });
       widget.session.sendMessage(
         MessageType.move,
@@ -433,14 +432,14 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
           _phase = _BsPhase.gameOver;
           _recordSeriesWin(_match.winner!);
           RetroSfx.play(RetroSound.lose);
-          _statusNotice = 'Sua frota foi destruída pela CPU!';
+          _statusNotice = 'O robô afundou toda a sua frota!';
         } else if (outcome.sunkShip != null) {
           _statusNotice =
-              'CPU afundou seu ${outcome.sunkShip!.spec.name}!';
+              'Robô afundou seu ${outcome.sunkShip!.spec.name}!';
         } else if (outcome.isHit) {
-          _statusNotice = 'CPU acertou em ${_coordLabel(target.r, target.c)}!';
+          _statusNotice = 'Robô acertou em ${_coordLabel(target.r, target.c)}!';
         } else {
-          _statusNotice = 'CPU errou em ${_coordLabel(target.r, target.c)}. Sua vez!';
+          _statusNotice = 'Robô errou em ${_coordLabel(target.r, target.c)}. Sua vez!';
         }
       });
 
@@ -471,26 +470,29 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
     final name = widget.config.nameFor(winner);
     return GameResultSummary(
       title: widget.config.playMode == PlayMode.local2P
-          ? '$name VENCEU!'
-          : (isLocalWin ? 'VITÓRIA NAVAL!' : 'FROTA AFUNDADA'),
-      subtitle: 'Todos os 5 navios adversários foram destruídos.',
-      accentColor: winner == PlayerSide.p1 ? ArcadeColors.cyan : ArcadeColors.magenta,
+          ? '$name venceu!'
+          : (isLocalWin ? 'Vitória naval!' : 'Frota afundada!'),
+      subtitle: 'Todos os 5 navios adversários foram encontrados.',
+      accentColor: winner == PlayerSide.p1
+          ? ArcadeColors.primaryBlue
+          : ArcadeColors.coral,
       isWin: isLocalWin,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     final isPlacing = _phase == _BsPhase.placingP1 ||
         _phase == _BsPhase.placingP2 ||
         _phase == _BsPhase.waitingRemoteReady;
 
     final turnColor = _match.currentTurn == PlayerSide.p1
-        ? ArcadeColors.cyan
-        : ArcadeColors.magenta;
+        ? ArcadeColors.primaryBlue
+        : ArcadeColors.coral;
     final turnLabel = isPlacing
-        ? 'FROTA'
-        : 'VEZ DE ${_match.currentTurn.shortLabel}';
+        ? 'Preparar frota'
+        : 'Vez de ${_match.currentTurn.shortLabel}';
 
     return GameScaffold(
       session: widget.session,
@@ -505,7 +507,7 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
       onRematch: _handleRematch,
       child: Stack(
         children: [
-          isPlacing ? _buildPlacementView() : _buildBattleView(),
+          isPlacing ? _buildPlacementView(palette) : _buildBattleView(palette),
           if (_passCurtain)
             Positioned.fill(
               child: GestureDetector(
@@ -514,31 +516,38 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
                   setState(() => _passCurtain = false);
                 },
                 child: Container(
-                  color: ArcadeColors.bgVoid.withValues(alpha: 0.96),
+                  color: palette.bgCanvas.withValues(alpha: 0.98),
                   padding: const EdgeInsets.all(24),
                   child: Center(
                     child: ArcadePanel(
-                      borderColor: ArcadeColors.amber,
+                      borderColor: ArcadeColors.primaryBlue,
                       glow: true,
                       padding: const EdgeInsets.all(24),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.phonelink_lock,
-                              size: 52, color: ArcadeColors.amber),
-                          const SizedBox(height: 16),
-                          NeonText(
-                            _passMessage,
-                            glowColor: ArcadeColors.amber,
-                            textAlign: TextAlign.center,
-                            style: ArcadeTheme.pixelTitle(
-                                fontSize: 13, color: ArcadeColors.amber),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: ArcadeColors.primaryBlue
+                                  .withValues(alpha: 0.12),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.phonelink_lock_rounded,
+                                size: 40, color: ArcadeColors.primaryBlue),
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 16),
                           Text(
-                            'TOQUE PARA CONTINUAR',
-                            style: ArcadeTheme.pixelLabel(
-                                fontSize: 12, color: ArcadeColors.cyan),
+                            _passMessage,
+                            textAlign: TextAlign.center,
+                            style: AppTheme.heading(
+                                fontSize: 18, color: palette.textPrimary),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Toque na tela quando estiver pronto',
+                            style: AppTheme.label(
+                                fontSize: 13, color: ArcadeColors.primaryBlue),
                           ),
                         ],
                       ),
@@ -552,21 +561,20 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
     );
   }
 
-  Widget _buildPlacementView() {
+  Widget _buildPlacementView(AppPalette palette) {
     final board = _activePlacementBoard;
     final waiting = _phase == _BsPhase.waitingRemoteReady;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(12),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Ship selector chips
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
@@ -582,22 +590,23 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
                                 RetroSfx.play(RetroSound.tap);
                                 setState(() => _selectedShipIdx = i);
                               },
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(10),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 6),
+                              horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
                             color: selected
-                                ? ArcadeColors.cyan.withValues(alpha: 0.2)
-                                : ArcadeColors.bgCard,
-                            borderRadius: BorderRadius.circular(6),
+                                ? ArcadeColors.primaryBlue.withValues(
+                                    alpha: palette.isDark ? 0.28 : 0.12)
+                                : palette.bgSurface,
+                            borderRadius: BorderRadius.circular(10),
                             border: Border.all(
                               color: selected
-                                  ? ArcadeColors.cyan
+                                  ? ArcadeColors.primaryBlue
                                   : (placed
-                                      ? ArcadeColors.green
-                                      : ArcadeColors.borderSubtle),
-                              width: selected ? 1.8 : 1.1,
+                                      ? ArcadeColors.emerald
+                                      : palette.border),
+                              width: selected ? 1.8 : 1.0,
                             ),
                           ),
                           child: Row(
@@ -605,21 +614,24 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
                             children: [
                               Icon(
                                 placed
-                                    ? Icons.check_circle
-                                    : Icons.directions_boat,
-                                size: 13,
+                                    ? Icons.check_circle_rounded
+                                    : Icons.directions_boat_rounded,
+                                size: 15,
                                 color: placed
-                                    ? ArcadeColors.green
-                                    : ArcadeColors.textMuted,
+                                    ? ArcadeColors.emerald
+                                    : (selected
+                                        ? ArcadeColors.primaryBlue
+                                        : palette.textSecondary),
                               ),
-                              const SizedBox(width: 4),
+                              const SizedBox(width: 5),
                               Text(
                                 '${spec.name} (${spec.length})',
-                                style: ArcadeTheme.pixelLabel(
-                                  fontSize: 10,
+                                style: AppTheme.caption(
+                                  fontSize: 11,
                                   color: selected
-                                      ? ArcadeColors.cyan
-                                      : ArcadeColors.textPrimary,
+                                      ? ArcadeColors.primaryBlue
+                                      : palette.textPrimary,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ],
@@ -628,7 +640,7 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
                       );
                     }),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   SizedBox(
                     width: math.min(constraints.maxWidth - 20, 360),
                     child: AspectRatio(
@@ -640,15 +652,15 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     alignment: WrapAlignment.center,
                     children: [
                       ArcadeButton(
-                        label: _horizontal ? 'EIXO: HORIZ' : 'EIXO: VERT',
-                        icon: Icons.rotate_right,
+                        label: _horizontal ? 'Girar: Horiz.' : 'Girar: Vert.',
+                        icon: Icons.rotate_right_rounded,
                         color: ArcadeColors.amber,
                         compact: true,
                         onPressed: waiting
@@ -656,23 +668,23 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
                             : () => setState(() => _horizontal = !_horizontal),
                       ),
                       ArcadeButton(
-                        label: 'AUTO',
-                        icon: Icons.shuffle,
-                        color: ArcadeColors.cyan,
+                        label: 'Auto',
+                        icon: Icons.shuffle_rounded,
+                        color: ArcadeColors.primaryBlue,
                         compact: true,
                         onPressed: waiting ? null : _autoPlace,
                       ),
                       ArcadeButton(
-                        label: 'LIMPAR',
-                        icon: Icons.delete_outline,
-                        color: ArcadeColors.magenta,
+                        label: 'Limpar',
+                        icon: Icons.delete_outline_rounded,
+                        color: ArcadeColors.coral,
                         compact: true,
                         onPressed: waiting ? null : _clearPlacement,
                       ),
                       ArcadeButton(
-                        label: waiting ? 'AGUARDANDO...' : 'PRONTO!',
-                        icon: Icons.rocket_launch,
-                        color: ArcadeColors.green,
+                        label: waiting ? 'Aguardando...' : 'Pronto!',
+                        icon: Icons.check_rounded,
+                        color: ArcadeColors.emerald,
                         filled: board.allShipsPlaced && !waiting,
                         compact: true,
                         onPressed:
@@ -689,7 +701,7 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
     );
   }
 
-  Widget _buildBattleView() {
+  Widget _buildBattleView(AppPalette palette) {
     final myBoard = _localOwnBoard;
     final myRadar = _localOwnRadar;
 
@@ -704,13 +716,13 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'RADAR INIMIGO',
-                  style: ArcadeTheme.pixelLabel(
-                      fontSize: 11, color: ArcadeColors.cyan),
+                  'Radar Inimigo',
+                  style: AppTheme.title(
+                      fontSize: 14, color: palette.textPrimary),
                 ),
                 StatusBadge(
-                  text: 'NAVIOS: ${myRadar.remainingEnemyShips}/5',
-                  color: ArcadeColors.magenta,
+                  text: 'Navios: ${myRadar.remainingEnemyShips}/5',
+                  color: ArcadeColors.coral,
                 ),
               ],
             ),
@@ -733,13 +745,13 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'MINHA FROTA',
-                  style: ArcadeTheme.pixelLabel(
-                      fontSize: 11, color: ArcadeColors.green),
+                  'Minha Frota',
+                  style: AppTheme.title(
+                      fontSize: 14, color: palette.textPrimary),
                 ),
                 StatusBadge(
-                  text: 'INTACTOS: ${myBoard.remainingShipsCount}/5',
-                  color: ArcadeColors.green,
+                  text: 'Intactos: ${myBoard.remainingShipsCount}/5',
+                  color: ArcadeColors.emerald,
                 ),
               ],
             ),
@@ -780,8 +792,8 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
                 children: [
                   Expanded(
                     child: ArcadeButton(
-                      label: 'RADAR (${myRadar.remainingEnemyShips})',
-                      color: ArcadeColors.cyan,
+                      label: 'Radar (${myRadar.remainingEnemyShips})',
+                      color: ArcadeColors.primaryBlue,
                       filled: !_showMyFleetOnMobile,
                       compact: true,
                       onPressed: () => setState(() => _showMyFleetOnMobile = false),
@@ -790,8 +802,8 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: ArcadeButton(
-                      label: 'MINHA FROTA (${myBoard.remainingShipsCount})',
-                      color: ArcadeColors.green,
+                      label: 'Minha Frota (${myBoard.remainingShipsCount})',
+                      color: ArcadeColors.emerald,
                       filled: _showMyFleetOnMobile,
                       compact: true,
                       onPressed: () => setState(() => _showMyFleetOnMobile = true),
@@ -829,95 +841,166 @@ class _BattleshipGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
+    final baseWater =
+        palette.isDark ? const Color(0xFF152A4A) : ArcadeColors.waterLight;
+    final waterLine =
+        palette.isDark ? const Color(0xFF284B7E) : ArcadeColors.waterBorder;
+
     return Container(
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: ArcadeColors.bgPanel,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: ArcadeColors.cyan.withValues(alpha: 0.7), width: 1.5),
+        color: palette.bgSurface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.border, width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: palette.shadow,
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
-        children: List<Widget>.generate(BattleshipBoard.size, (r) {
-          return Expanded(
+        children: [
+          // A-J Header row
+          SizedBox(
+            height: 16,
             child: Row(
-              children: List<Widget>.generate(BattleshipBoard.size, (c) {
-                final coord = GridCoord(r, c);
-                Color bg = const Color(0xFF0A1429);
-                Color border = const Color(0xFF1A2D54);
-                Widget? icon;
-
-                if (radar != null) {
-                  switch (radar!.stateAt(r, c)) {
-                    case RadarCellState.unknown:
-                      break;
-                    case RadarCellState.miss:
-                      bg = const Color(0xFF10203C);
-                      icon = Container(
-                        width: 6,
-                        height: 6,
-                        decoration: const BoxDecoration(
-                          color: ArcadeColors.textMuted,
-                          shape: BoxShape.circle,
+              children: [
+                const SizedBox(width: 18),
+                ...List<Widget>.generate(BattleshipBoard.size, (c) {
+                  return Expanded(
+                    child: Center(
+                      child: Text(
+                        String.fromCharCode(65 + c),
+                        style: AppTheme.caption(
+                          fontSize: 9,
+                          color: palette.textSecondary,
+                          fontWeight: FontWeight.w700,
                         ),
-                      );
-                    case RadarCellState.hit:
-                      bg = ArcadeColors.amber.withValues(alpha: 0.25);
-                      border = ArcadeColors.amber;
-                      icon = const Icon(Icons.close,
-                          size: 16, color: ArcadeColors.amber);
-                    case RadarCellState.sunk:
-                      bg = ArcadeColors.red.withValues(alpha: 0.35);
-                      border = ArcadeColors.red;
-                      icon = const Icon(Icons.local_fire_department,
-                          size: 16, color: ArcadeColors.red);
-                  }
-                } else if (board != null) {
-                  final ship = board!.shipAt(r, c);
-                  final shot = board!.shotsReceived.contains(coord);
-                  if (showShips && ship != null) {
-                    bg = ship.isSunk
-                        ? ArcadeColors.red.withValues(alpha: 0.35)
-                        : ArcadeColors.cyan.withValues(alpha: 0.26);
-                    border = ship.isSunk ? ArcadeColors.red : ArcadeColors.cyan;
-                  }
-                  if (shot) {
-                    if (ship != null) {
-                      icon = Icon(
-                        ship.isSunk ? Icons.local_fire_department : Icons.close,
-                        size: 15,
-                        color: ship.isSunk ? ArcadeColors.red : ArcadeColors.amber,
-                      );
-                    } else {
-                      icon = Container(
-                        width: 6,
-                        height: 6,
-                        decoration: const BoxDecoration(
-                          color: ArcadeColors.textMuted,
-                          shape: BoxShape.circle,
-                        ),
-                      );
-                    }
-                  }
-                }
-
-                return Expanded(
-                  child: GestureDetector(
-                    onTap: onTapCell != null ? () => onTapCell!(r, c) : null,
-                    child: Container(
-                      margin: const EdgeInsets.all(1),
-                      decoration: BoxDecoration(
-                        color: bg,
-                        borderRadius: BorderRadius.circular(2),
-                        border: Border.all(color: border, width: 0.9),
                       ),
-                      child: Center(child: icon),
                     ),
+                  );
+                }),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Column(
+              children: List<Widget>.generate(BattleshipBoard.size, (r) {
+                return Expanded(
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 18,
+                        child: Center(
+                          child: Text(
+                            '${r + 1}',
+                            style: AppTheme.caption(
+                              fontSize: 9,
+                              color: palette.textSecondary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                      ...List<Widget>.generate(BattleshipBoard.size, (c) {
+                        final coord = GridCoord(r, c);
+                        Color bg = baseWater;
+                        Color border = waterLine;
+                        Widget? icon;
+
+                        if (radar != null) {
+                          switch (radar!.stateAt(r, c)) {
+                            case RadarCellState.unknown:
+                              break;
+                            case RadarCellState.miss:
+                              bg = palette.isDark
+                                  ? const Color(0xFF1D3558)
+                                  : const Color(0xFFBFDBFE);
+                              icon = Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  color: palette.isDark
+                                      ? Colors.white70
+                                      : const Color(0xFF1D4ED8),
+                                  shape: BoxShape.circle,
+                                ),
+                              );
+                            case RadarCellState.hit:
+                              bg = ArcadeColors.amber.withValues(alpha: 0.25);
+                              border = ArcadeColors.amber;
+                              icon = const Icon(Icons.close_rounded,
+                                  size: 16, color: ArcadeColors.amber);
+                            case RadarCellState.sunk:
+                              bg = ArcadeColors.red.withValues(alpha: 0.22);
+                              border = ArcadeColors.red;
+                              icon = const Icon(
+                                  Icons.local_fire_department_rounded,
+                                  size: 16,
+                                  color: ArcadeColors.red);
+                          }
+                        } else if (board != null) {
+                          final ship = board!.shipAt(r, c);
+                          final shot = board!.shotsReceived.contains(coord);
+                          if (showShips && ship != null) {
+                            bg = ship.isSunk
+                                ? ArcadeColors.red.withValues(alpha: 0.25)
+                                : ArcadeColors.primaryBlue;
+                            border = ship.isSunk
+                                ? ArcadeColors.red
+                                : const Color(0xFF1D4ED8);
+                          }
+                          if (shot) {
+                            if (ship != null) {
+                              icon = Icon(
+                                ship.isSunk
+                                    ? Icons.local_fire_department_rounded
+                                    : Icons.close_rounded,
+                                size: 15,
+                                color: ship.isSunk
+                                    ? ArcadeColors.red
+                                    : ArcadeColors.sunnyYellow,
+                              );
+                            } else {
+                              icon = Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  color: palette.isDark
+                                      ? Colors.white70
+                                      : const Color(0xFF1D4ED8),
+                                  shape: BoxShape.circle,
+                                ),
+                              );
+                            }
+                          }
+                        }
+
+                        return Expanded(
+                          child: GestureDetector(
+                            onTap: onTapCell != null ? () => onTapCell!(r, c) : null,
+                            child: Container(
+                              margin: const EdgeInsets.all(1),
+                              decoration: BoxDecoration(
+                                color: bg,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(color: border, width: 0.9),
+                              ),
+                              child: Center(child: icon),
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
                   ),
                 );
               }),
             ),
-          );
-        }),
+          ),
+        ],
       ),
     );
   }

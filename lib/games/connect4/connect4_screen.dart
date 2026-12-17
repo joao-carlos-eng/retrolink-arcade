@@ -147,8 +147,8 @@ class _Connect4ScreenState extends State<Connect4Screen> {
     if (!_engine.isGameOver) return null;
     if (_engine.isDraw) {
       return const GameResultSummary(
-        title: 'TABULEIRO CHEIO!',
-        subtitle: 'Empate sem 4 em sequência.',
+        title: 'Tabuleiro cheio!',
+        subtitle: 'Empate sem 4 fichas seguidas.',
         accentColor: ArcadeColors.amber,
         isWin: false,
         isDraw: true,
@@ -159,35 +159,38 @@ class _Connect4ScreenState extends State<Connect4Screen> {
         w == widget.config.localSide;
     return GameResultSummary(
       title: widget.config.playMode == PlayMode.local2P
-          ? '${widget.config.nameFor(w)} CONECTOU 4!'
-          : (isWin ? '4 EM LINHA!' : 'RIVAL CONECTOU 4'),
-      subtitle: 'Série: ${_engine.p1Wins} × ${_engine.p2Wins}',
-      accentColor: w == PlayerSide.p1 ? ArcadeColors.amber : ArcadeColors.magenta,
+          ? '${widget.config.nameFor(w)} conectou 4!'
+          : (isWin ? 'Você conectou 4!' : 'Oponente conectou 4!'),
+      subtitle: 'Placar: ${_engine.p1Wins} × ${_engine.p2Wins}',
+      accentColor: w == PlayerSide.p1 ? ArcadeColors.amber : ArcadeColors.red,
       isWin: isWin,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     final turnColor = _engine.currentTurn == PlayerSide.p1
         ? ArcadeColors.amber
-        : ArcadeColors.magenta;
+        : ArcadeColors.red;
 
     return GameScaffold(
       session: widget.session,
       config: widget.config,
-      turnLabel: 'VEZ ${_engine.currentTurn.shortLabel}',
+      turnLabel: 'Vez de ${_engine.currentTurn.shortLabel}',
       turnColor: turnColor,
-      statusSubtext: 'TOQUE EM QUALQUER COLUNA PARA SOLTAR A FICHA',
+      statusSubtext: 'Toque em qualquer coluna para soltar a ficha',
       p1Score: _engine.p1Wins,
       p2Score: _engine.p2Wins,
+      p1Color: ArcadeColors.amber,
+      p2Color: ArcadeColors.red,
       result: _buildResult(),
       waitingRematch: _localRematch && !_remoteRematch,
       onRematch: _handleRematch,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final maxW = constraints.maxWidth - 20;
-          final maxH = constraints.maxHeight - 54;
+          final maxH = constraints.maxHeight - 60;
           final boardW = math.min(maxW, maxH * (7 / 6)).clamp(210.0, 480.0);
           final boardH = boardW * (6 / 7);
 
@@ -195,7 +198,6 @@ class _Connect4ScreenState extends State<Connect4Screen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // Column drop arrows
                 SizedBox(
                   width: boardW,
                   child: Row(
@@ -205,11 +207,9 @@ class _Connect4ScreenState extends State<Connect4Screen> {
                         child: GestureDetector(
                           onTap: active ? () => _dropInCol(c) : null,
                           child: Icon(
-                            Icons.arrow_drop_down,
-                            size: 26,
-                            color: active
-                                ? turnColor
-                                : ArcadeColors.borderSubtle,
+                            Icons.arrow_drop_down_rounded,
+                            size: 28,
+                            color: active ? turnColor : palette.border,
                           ),
                         ),
                       );
@@ -220,18 +220,15 @@ class _Connect4ScreenState extends State<Connect4Screen> {
                 Container(
                   width: boardW,
                   height: boardH,
-                  padding: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF10193B),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: ArcadeColors.cyan.withValues(alpha: 0.75),
-                      width: 2,
-                    ),
-                    boxShadow: [
+                    color: ArcadeColors.primaryBlue,
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: const [
                       BoxShadow(
-                        color: ArcadeColors.cyan.withValues(alpha: 0.16),
-                        blurRadius: 18,
+                        color: Color(0x301D4ED8),
+                        blurRadius: 16,
+                        offset: Offset(0, 6),
                       ),
                     ],
                   ),
@@ -250,8 +247,8 @@ class _Connect4ScreenState extends State<Connect4Screen> {
                                   .contains(Connect4Cell(r, c));
                               final isLast = _lastPlaced == Connect4Cell(r, c);
                               final color = cell == PlayerSide.p1
-                                  ? ArcadeColors.amber
-                                  : ArcadeColors.magenta;
+                                  ? ArcadeColors.sunnyYellow
+                                  : const Color(0xFFEF4444);
 
                               return Expanded(
                                 child: Container(
@@ -259,26 +256,27 @@ class _Connect4ScreenState extends State<Connect4Screen> {
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
                                     color: cell == null
-                                        ? ArcadeColors.bgVoid
-                                        : color.withValues(alpha: 0.88),
+                                        ? palette.bgCanvas
+                                        : color,
                                     border: Border.all(
                                       color: isWinCell
-                                          ? ArcadeColors.textPrimary
+                                          ? Colors.white
                                           : (cell == null
-                                              ? ArcadeColors.borderSubtle
-                                              : color),
-                                      width: isWinCell ? 2.6 : 1.4,
+                                              ? const Color(0xFF1D4ED8)
+                                              : (cell == PlayerSide.p1
+                                                  ? const Color(0xFFCA8A04)
+                                                  : const Color(0xFFB91C1C))),
+                                      width: isWinCell
+                                          ? 3.0
+                                          : (isLast ? 2.2 : 1.4),
                                     ),
                                     boxShadow: cell == null
                                         ? null
-                                        : [
+                                        : const [
                                             BoxShadow(
-                                              color: color.withValues(
-                                                  alpha: isLast || isWinCell
-                                                      ? 0.7
-                                                      : 0.35),
-                                              blurRadius:
-                                                  isLast || isWinCell ? 12 : 5,
+                                              color: Color(0x28000000),
+                                              blurRadius: 3,
+                                              offset: Offset(0, 1.5),
                                             ),
                                           ],
                                   ),

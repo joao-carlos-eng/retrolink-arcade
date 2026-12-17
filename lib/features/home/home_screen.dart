@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -46,36 +45,37 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _editNickname() async {
+    final palette = AppTheme.paletteOf(context);
     final controller = TextEditingController(text: widget.session.playerName);
     final updated = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
-          'APELIDO NO ARCADE',
-          style: ArcadeTheme.pixelTitle(fontSize: 12, color: ArcadeColors.cyan),
+          'Seu nome no jogo',
+          style: AppTheme.title(fontSize: 17, color: palette.textPrimary),
         ),
         content: TextField(
           controller: controller,
           maxLength: 16,
           autofocus: true,
-          style: ArcadeTheme.pixelLabel(fontSize: 14),
+          style: AppTheme.body(fontSize: 14, color: palette.textPrimary),
           decoration: const InputDecoration(
-            hintText: 'Ex: Cyber_BR',
+            hintText: 'Ex: Maria ou Lucas',
           ),
           onSubmitted: (val) => Navigator.of(ctx).pop(val),
         ),
         actions: [
           ArcadeButton(
-            label: 'CANCELAR',
+            label: 'Cancelar',
             compact: true,
-            color: ArcadeColors.magenta,
+            color: palette.textSecondary,
             onPressed: () => Navigator.of(ctx).pop(),
           ),
           ArcadeButton(
-            label: 'SALVAR',
+            label: 'Salvar',
             compact: true,
             filled: true,
-            color: ArcadeColors.cyan,
+            color: ArcadeColors.primaryBlue,
             onPressed: () => Navigator.of(ctx).pop(controller.text),
           ),
         ],
@@ -114,6 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     final session = widget.session;
 
     return Scaffold(
@@ -121,62 +122,64 @@ class _HomeScreenState extends State<HomeScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
-            final crossCount = width >= 880 ? 3 : (width >= 560 ? 2 : 1);
+            final crossCount = width >= 880 ? 3 : (width >= 580 ? 2 : 1);
 
             return SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 980),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Retro Arcade Header
+                      // Clean Modern Header Card
                       ArcadePanel(
-                        borderColor: ArcadeColors.cyan.withValues(alpha: 0.7),
-                        glow: true,
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.all(16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        ArcadeColors.primaryBlue,
+                                        ArcadeColors.indigo,
+                                      ],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                    ),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: const Icon(
+                                    Icons.extension_rounded,
+                                    color: Colors.white,
+                                    size: 24,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Wrap(
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        spacing: 8,
-                                        runSpacing: 4,
-                                        children: [
-                                          NeonText(
-                                            'RETROLINK',
-                                            glowColor: ArcadeColors.cyan,
-                                            style: ArcadeTheme.pixelTitle(
-                                              fontSize: 17,
-                                              color: ArcadeColors.cyan,
-                                            ),
-                                          ),
-                                          NeonText(
-                                            'ARCADE',
-                                            glowColor: ArcadeColors.magenta,
-                                            style: ArcadeTheme.pixelTitle(
-                                              fontSize: 17,
-                                              color: ArcadeColors.magenta,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
                                       Text(
-                                        'MULTIPLAYER P2P • BLUETOOTH & REDE LOCAL',
-                                        style: ArcadeTheme.pixelLabel(
-                                          fontSize: 10,
-                                          color: ArcadeColors.textMuted,
+                                        'Jogos Clássicos',
+                                        style: AppTheme.heading(
+                                          fontSize: 21,
+                                          color: palette.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Batalha Naval, Damas e mais — via Bluetooth ou Wi-Fi',
+                                        style: AppTheme.caption(
+                                          fontSize: 12,
+                                          color: palette.textSecondary,
                                         ),
                                       ),
                                     ],
@@ -186,25 +189,29 @@ class _HomeScreenState extends State<HomeScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     IconButton(
-                                      tooltip: 'Som 8-bit',
+                                      tooltip: 'Som',
                                       onPressed: session.toggleSfx,
                                       icon: Icon(
                                         session.sfxEnabled
-                                            ? Icons.volume_up
-                                            : Icons.volume_off,
+                                            ? Icons.volume_up_rounded
+                                            : Icons.volume_off_rounded,
                                         color: session.sfxEnabled
-                                            ? ArcadeColors.cyan
-                                            : ArcadeColors.textMuted,
+                                            ? ArcadeColors.primaryBlue
+                                            : palette.textSecondary,
                                       ),
                                     ),
                                     IconButton(
-                                      tooltip: 'Filtro CRT',
-                                      onPressed: session.toggleCrt,
+                                      tooltip: session.darkMode
+                                          ? 'Modo claro'
+                                          : 'Modo escuro',
+                                      onPressed: session.toggleDarkMode,
                                       icon: Icon(
-                                        Icons.tv,
-                                        color: session.crtEnabled
-                                            ? ArcadeColors.magenta
-                                            : ArcadeColors.textMuted,
+                                        session.darkMode
+                                            ? Icons.light_mode_rounded
+                                            : Icons.dark_mode_rounded,
+                                        color: session.darkMode
+                                            ? ArcadeColors.amber
+                                            : palette.textSecondary,
                                       ),
                                     ),
                                   ],
@@ -215,36 +222,36 @@ class _HomeScreenState extends State<HomeScreen> {
                             Wrap(
                               spacing: 8,
                               runSpacing: 8,
-                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 InkWell(
                                   onTap: _editNickname,
-                                  borderRadius: BorderRadius.circular(6),
+                                  borderRadius: BorderRadius.circular(999),
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 6),
+                                        horizontal: 12, vertical: 7),
                                     decoration: BoxDecoration(
-                                      color: ArcadeColors.bgCard,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                          color: ArcadeColors.cyan
-                                              .withValues(alpha: 0.65)),
+                                      color: palette.bgSubtle,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(color: palette.border),
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        const Icon(Icons.person,
-                                            size: 15, color: ArcadeColors.cyan),
+                                        const Icon(Icons.person_rounded,
+                                            size: 16,
+                                            color: ArcadeColors.primaryBlue),
                                         const SizedBox(width: 6),
                                         Text(
-                                          'P1: ${session.playerName}',
-                                          style: ArcadeTheme.pixelLabel(
-                                              fontSize: 11),
+                                          session.playerName,
+                                          style: AppTheme.label(
+                                            fontSize: 12,
+                                            color: palette.textPrimary,
+                                          ),
                                         ),
                                         const SizedBox(width: 6),
-                                        const Icon(Icons.edit,
-                                            size: 13,
-                                            color: ArcadeColors.textMuted),
+                                        Icon(Icons.edit_rounded,
+                                            size: 14,
+                                            color: palette.textSecondary),
                                       ],
                                     ),
                                   ),
@@ -258,29 +265,28 @@ class _HomeScreenState extends State<HomeScreen> {
                                           : CpuDifficulty.hard,
                                     );
                                   },
-                                  borderRadius: BorderRadius.circular(6),
+                                  borderRadius: BorderRadius.circular(999),
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 6),
+                                        horizontal: 12, vertical: 7),
                                     decoration: BoxDecoration(
-                                      color: ArcadeColors.bgCard,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                          color: ArcadeColors.amber
-                                              .withValues(alpha: 0.65)),
+                                      color: palette.bgSubtle,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(color: palette.border),
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        const Icon(Icons.memory,
-                                            size: 15,
+                                        const Icon(Icons.smart_toy_rounded,
+                                            size: 16,
                                             color: ArcadeColors.amber),
                                         const SizedBox(width: 6),
                                         Text(
-                                          'CPU: ${session.difficulty.label}',
-                                          style: ArcadeTheme.pixelLabel(
-                                              fontSize: 11,
-                                              color: ArcadeColors.amber),
+                                          'Robô: ${session.difficulty.label}',
+                                          style: AppTheme.label(
+                                            fontSize: 12,
+                                            color: palette.textPrimary,
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -292,13 +298,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
 
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 20),
 
-                      // Section: Connection & Mode Selector
+                      // Section: Play Modes
                       Text(
-                        'MODO DE CONEXÃO & JOGO',
-                        style: ArcadeTheme.pixelTitle(
-                            fontSize: 11, color: ArcadeColors.textMuted),
+                        'Como você quer jogar?',
+                        style: AppTheme.title(
+                          fontSize: 16,
+                          color: palette.textPrimary,
+                        ),
                       ),
                       const SizedBox(height: 10),
                       GridView.count(
@@ -307,32 +315,32 @@ class _HomeScreenState extends State<HomeScreen> {
                         mainAxisSpacing: 10,
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
-                        childAspectRatio: width >= 640 ? 1.5 : 1.55,
+                        childAspectRatio: width >= 640 ? 1.4 : 1.45,
                         children: [
                           _ModeQuickCard(
-                            title: 'BLUETOOTH P2P',
-                            subtitle: 'Parear celulares próximos',
-                            icon: Icons.bluetooth_searching,
-                            color: ArcadeColors.cyan,
-                            badge: 'OFFLINE',
+                            title: 'Via Bluetooth',
+                            subtitle: 'Parear celulares',
+                            icon: Icons.bluetooth_searching_rounded,
+                            color: ArcadeColors.primaryBlue,
+                            badge: 'Sem internet',
                             onTap: () => _openLobby(LobbyTab.bluetooth),
                           ),
                           _ModeQuickCard(
-                            title: 'WI-FI / HOTSPOT',
+                            title: 'Via Wi-Fi / Roteador',
                             subtitle: 'Mesma rede ou roteado',
-                            icon: Icons.wifi_tethering,
-                            color: ArcadeColors.magenta,
-                            badge: 'IP + QR',
+                            icon: Icons.wifi_tethering_rounded,
+                            color: ArcadeColors.coral,
+                            badge: 'IP / QR',
                             onTap: () => _openLobby(LobbyTab.lan),
                           ),
                           _ModeQuickCard(
-                            title: 'TREINO VS CPU',
-                            subtitle: 'Jogar solo offline',
-                            icon: Icons.smart_toy_outlined,
-                            color: ArcadeColors.green,
+                            title: 'Contra o Robô',
+                            subtitle: 'Jogar sozinho offline',
+                            icon: Icons.smart_toy_rounded,
+                            color: ArcadeColors.emerald,
                             badge: _localMode == PlayMode.vsCpu
-                                ? 'ATIVO'
-                                : 'SOLO',
+                                ? 'Ativo'
+                                : 'Solo',
                             selected: _localMode == PlayMode.vsCpu,
                             onTap: () {
                               RetroSfx.play(RetroSound.tap);
@@ -340,13 +348,13 @@ class _HomeScreenState extends State<HomeScreen> {
                             },
                           ),
                           _ModeQuickCard(
-                            title: '2P MESMO APARELHO',
+                            title: '2 no Mesmo Celular',
                             subtitle: 'Passar e jogar local',
-                            icon: Icons.devices,
+                            icon: Icons.people_alt_rounded,
                             color: ArcadeColors.amber,
                             badge: _localMode == PlayMode.local2P
-                                ? 'ATIVO'
-                                : 'LOCAL',
+                                ? 'Ativo'
+                                : 'Local',
                             selected: _localMode == PlayMode.local2P,
                             onTap: () {
                               RetroSfx.play(RetroSound.tap);
@@ -356,25 +364,27 @@ class _HomeScreenState extends State<HomeScreen> {
                         ],
                       ),
 
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 22),
 
-                      // Section: Game Cartridges
+                      // Section: Classic Games Grid
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Expanded(
                             child: Text(
-                              'CARTUCHOS ARCADE (5 JOGOS)',
-                              style: ArcadeTheme.pixelTitle(
-                                  fontSize: 11, color: ArcadeColors.textMuted),
+                              'Escolha um jogo',
+                              style: AppTheme.title(
+                                fontSize: 16,
+                                color: palette.textPrimary,
+                              ),
                             ),
                           ),
                           StatusBadge(
                             text: _localMode == PlayMode.vsCpu
-                                ? 'TOQUE: VS CPU'
-                                : 'TOQUE: 2P LOCAL',
+                                ? 'Modo: Contra o Robô'
+                                : 'Modo: 2 no Celular',
                             color: _localMode == PlayMode.vsCpu
-                                ? ArcadeColors.green
+                                ? ArcadeColors.emerald
                                 : ArcadeColors.amber,
                           ),
                         ],
@@ -389,15 +399,15 @@ class _HomeScreenState extends State<HomeScreen> {
                           crossAxisCount: crossCount,
                           crossAxisSpacing: 12,
                           mainAxisSpacing: 12,
-                          mainAxisExtent: 158,
+                          mainAxisExtent: 154,
                         ),
                         itemBuilder: (context, idx) {
                           final game = GameId.values[idx];
-                          return _GameCartridgeCard(
+                          return _GameCard(
                             game: game,
                             localModeLabel: _localMode == PlayMode.vsCpu
-                                ? 'VS CPU'
-                                : '2P LOCAL',
+                                ? 'Jogar solo'
+                                : 'Jogar 2P',
                             onPlayLocal: () => _launchLocalGame(game),
                             onPlayMultiplayer: () =>
                                 _openLobby(LobbyTab.lan, preselect: game),
@@ -452,25 +462,30 @@ class _ModeQuickCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(16),
         child: Ink(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: selected
-                ? color.withValues(alpha: 0.16)
-                : ArcadeColors.bgPanel,
-            borderRadius: BorderRadius.circular(8),
+                ? color.withValues(alpha: palette.isDark ? 0.22 : 0.08)
+                : palette.bgSurface,
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: selected ? color : color.withValues(alpha: 0.55),
-              width: selected ? 2.0 : 1.3,
+              color: selected ? color : palette.border,
+              width: selected ? 1.8 : 1.0,
             ),
-            boxShadow: selected
-                ? [BoxShadow(color: color.withValues(alpha: 0.22), blurRadius: 12)]
-                : null,
+            boxShadow: [
+              BoxShadow(
+                color: palette.shadow,
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -479,7 +494,15 @@ class _ModeQuickCard extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Icon(icon, color: color, size: 22),
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: color.withValues(
+                          alpha: palette.isDark ? 0.22 : 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(icon, color: color, size: 20),
+                  ),
                   const SizedBox(width: 6),
                   Flexible(
                     child: StatusBadge(text: badge, color: color),
@@ -493,20 +516,20 @@ class _ModeQuickCard extends StatelessWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: ArcadeTheme.pixelLabel(
-                      fontSize: 11,
-                      color: color,
+                    style: AppTheme.label(
+                      fontSize: 13,
+                      color: palette.textPrimary,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 1),
                   Text(
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: ArcadeTheme.pixelLabel(
-                      fontSize: 9,
-                      color: ArcadeColors.textMuted,
+                    style: AppTheme.caption(
+                      fontSize: 11,
+                      color: palette.textSecondary,
                     ),
                   ),
                 ],
@@ -519,13 +542,13 @@ class _ModeQuickCard extends StatelessWidget {
   }
 }
 
-class _GameCartridgeCard extends StatelessWidget {
+class _GameCard extends StatelessWidget {
   final GameId game;
   final String localModeLabel;
   final VoidCallback onPlayLocal;
   final VoidCallback onPlayMultiplayer;
 
-  const _GameCartridgeCard({
+  const _GameCard({
     required this.game,
     required this.localModeLabel,
     required this.onPlayLocal,
@@ -534,40 +557,41 @@ class _GameCartridgeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     final accent = game.accentColor;
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onPlayLocal,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(18),
         child: Ink(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: ArcadeColors.bgPanel,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: accent.withValues(alpha: 0.7), width: 1.6),
+            color: palette.bgSurface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: palette.border, width: 1),
             boxShadow: [
               BoxShadow(
-                color: accent.withValues(alpha: 0.14),
+                color: palette.shadow,
                 blurRadius: 12,
+                offset: const Offset(0, 4),
               ),
             ],
           ),
           child: Row(
             children: [
-              // Pixel Cartridge Thumbnail
               Container(
-                width: 82,
+                width: 84,
                 height: double.infinity,
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: ArcadeColors.bgVoid,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: accent.withValues(alpha: 0.45)),
+                  color: accent.withValues(
+                      alpha: palette.isDark ? 0.16 : 0.08),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: CustomPaint(
-                  painter: _CartridgeArtPainter(game: game),
+                  painter: _GamePreviewPainter(game: game),
                   child: const SizedBox.expand(),
                 ),
               ),
@@ -584,9 +608,9 @@ class _GameCartridgeCard extends StatelessWidget {
                             game.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: ArcadeTheme.pixelTitle(
-                              fontSize: 11,
-                              color: accent,
+                            style: AppTheme.title(
+                              fontSize: 15,
+                              color: palette.textPrimary,
                             ),
                           ),
                         ),
@@ -601,9 +625,9 @@ class _GameCartridgeCard extends StatelessWidget {
                       game.subtitle,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: ArcadeTheme.pixelLabel(
-                        fontSize: 10,
-                        color: ArcadeColors.textMuted,
+                      style: AppTheme.caption(
+                        fontSize: 12,
+                        color: palette.textSecondary,
                       ),
                     ),
                     Row(
@@ -611,7 +635,7 @@ class _GameCartridgeCard extends StatelessWidget {
                         Expanded(
                           child: ArcadeButton(
                             label: localModeLabel,
-                            icon: Icons.play_arrow,
+                            icon: Icons.play_arrow_rounded,
                             color: accent,
                             filled: true,
                             compact: true,
@@ -620,9 +644,9 @@ class _GameCartridgeCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         ArcadeButton(
-                          label: 'P2P',
-                          icon: Icons.hub,
-                          color: ArcadeColors.cyan,
+                          label: 'Convidar',
+                          icon: Icons.group_rounded,
+                          color: ArcadeColors.primaryBlue,
                           compact: true,
                           onPressed: onPlayMultiplayer,
                         ),
@@ -639,18 +663,22 @@ class _GameCartridgeCard extends StatelessWidget {
   }
 }
 
-class _CartridgeArtPainter extends CustomPainter {
+class _GamePreviewPainter extends CustomPainter {
   final GameId game;
 
-  _CartridgeArtPainter({required this.game});
+  _GamePreviewPainter({required this.game});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final accent = game.accentColor;
     switch (game) {
       case GameId.battleship:
+        final waterBg = Paint()..color = const Color(0xFFDBEAFE);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8)),
+          waterBg,
+        );
         final gridPaint = Paint()
-          ..color = accent.withValues(alpha: 0.28)
+          ..color = const Color(0xFF93C5FD)
           ..strokeWidth = 1;
         for (var i = 1; i < 4; i++) {
           final x = size.width * i / 4;
@@ -663,78 +691,84 @@ class _CartridgeArtPainter extends CustomPainter {
             Rect.fromCenter(
               center: Offset(size.width * 0.5, size.height * 0.55),
               width: size.width * 0.72,
-              height: 12,
+              height: 14,
             ),
-            const Radius.circular(3),
+            const Radius.circular(7),
           ),
-          Paint()..color = accent,
+          Paint()..color = ArcadeColors.primaryBlue,
         );
         canvas.drawCircle(
           Offset(size.width * 0.65, size.height * 0.55),
           6,
-          Paint()
-            ..color = ArcadeColors.magenta
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2,
+          Paint()..color = ArcadeColors.coral,
         );
 
       case GameId.checkers:
         final sq = math.min(size.width, size.height) / 4;
+        final top = (size.height - sq * 4) / 2;
         for (var r = 0; r < 4; r++) {
           for (var c = 0; c < 4; c++) {
-            if ((r + c) % 2 == 1) {
-              canvas.drawRect(
-                Rect.fromLTWH(c * sq, r * sq + (size.height - sq * 4) / 2, sq, sq),
-                Paint()..color = ArcadeColors.bgCard,
-              );
-            }
+            canvas.drawRect(
+              Rect.fromLTWH(c * sq, top + r * sq, sq, sq),
+              Paint()
+                ..color = (r + c) % 2 == 1
+                    ? ArcadeColors.woodDark
+                    : ArcadeColors.woodLight,
+            );
           }
         }
         canvas.drawCircle(
           Offset(size.width * 0.35, size.height * 0.34),
           sq * 0.42,
-          Paint()..color = ArcadeColors.magenta,
+          Paint()..color = ArcadeColors.coral,
         );
         canvas.drawCircle(
           Offset(size.width * 0.65, size.height * 0.66),
           sq * 0.42,
-          Paint()..color = ArcadeColors.cyan,
+          Paint()..color = ArcadeColors.primaryBlue,
         );
 
       case GameId.tictactoe:
         final line = Paint()
-          ..color = accent.withValues(alpha: 0.7)
-          ..strokeWidth = 2;
-        canvas.drawLine(Offset(size.width / 3, 4), Offset(size.width / 3, size.height - 4), line);
-        canvas.drawLine(Offset(size.width * 2 / 3, 4), Offset(size.width * 2 / 3, size.height - 4), line);
-        canvas.drawLine(Offset(4, size.height / 3), Offset(size.width - 4, size.height / 3), line);
-        canvas.drawLine(Offset(4, size.height * 2 / 3), Offset(size.width - 4, size.height * 2 / 3), line);
+          ..color = const Color(0xFF94A3B8)
+          ..strokeWidth = 2.4
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(Offset(size.width / 3, 6), Offset(size.width / 3, size.height - 6), line);
+        canvas.drawLine(Offset(size.width * 2 / 3, 6), Offset(size.width * 2 / 3, size.height - 6), line);
+        canvas.drawLine(Offset(6, size.height / 3), Offset(size.width - 6, size.height / 3), line);
+        canvas.drawLine(Offset(6, size.height * 2 / 3), Offset(size.width - 6, size.height * 2 / 3), line);
         final xPaint = Paint()
-          ..color = ArcadeColors.cyan
-          ..strokeWidth = 3;
-        canvas.drawLine(const Offset(6, 6), Offset(size.width * 0.28, size.height * 0.28), xPaint);
-        canvas.drawLine(Offset(size.width * 0.28, 6), const Offset(6, 22), xPaint);
+          ..color = ArcadeColors.primaryBlue
+          ..strokeWidth = 3.2
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(const Offset(6, 12), Offset(size.width * 0.28, 28), xPaint);
+        canvas.drawLine(Offset(size.width * 0.28, 12), const Offset(6, 28), xPaint);
         canvas.drawCircle(
           Offset(size.width * 0.5, size.height * 0.5),
-          size.width * 0.11,
+          size.width * 0.12,
           Paint()
-            ..color = ArcadeColors.magenta
+            ..color = ArcadeColors.coral
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 3,
+            ..strokeWidth = 3.2,
         );
 
       case GameId.connect4:
-        final cols = 4;
-        final rows = 4;
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8)),
+          Paint()..color = ArcadeColors.primaryBlue,
+        );
+        const cols = 4;
+        const rows = 4;
         final cell = math.min(size.width / cols, size.height / rows);
+        final top = (size.height - cell * 4) / 2;
         for (var r = 0; r < rows; r++) {
           for (var c = 0; c < cols; c++) {
-            Color color = ArcadeColors.bgCard;
-            if (r == 3 && (c == 0 || c == 1 || c == 2)) color = ArcadeColors.amber;
-            if (r == 2 && c == 1) color = ArcadeColors.magenta;
-            if (r == 1 && c == 1) color = ArcadeColors.amber;
+            Color color = Colors.white;
+            if (r == 3 && (c == 0 || c == 1 || c == 2)) color = ArcadeColors.sunnyYellow;
+            if (r == 2 && c == 1) color = ArcadeColors.coral;
+            if (r == 1 && c == 1) color = ArcadeColors.sunnyYellow;
             canvas.drawCircle(
-              Offset((c + 0.5) * cell, (r + 0.5) * cell + (size.height - cell * 4) / 2),
+              Offset((c + 0.5) * cell, top + (r + 0.5) * cell),
               cell * 0.34,
               Paint()..color = color,
             );
@@ -742,8 +776,12 @@ class _CartridgeArtPainter extends CustomPainter {
         }
 
       case GameId.pong:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8)),
+          Paint()..color = const Color(0xFF131C31),
+        );
         final dash = Paint()
-          ..color = ArcadeColors.borderSubtle
+          ..color = const Color(0xFF334155)
           ..strokeWidth = 2;
         canvas.drawLine(
           Offset(6, size.height / 2),
@@ -753,30 +791,30 @@ class _CartridgeArtPainter extends CustomPainter {
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromCenter(
-                center: Offset(size.width * 0.5, 14), width: 32, height: 6),
-            const Radius.circular(3),
+                center: Offset(size.width * 0.5, 16), width: 32, height: 7),
+            const Radius.circular(4),
           ),
-          Paint()..color = ArcadeColors.magenta,
+          Paint()..color = ArcadeColors.coral,
         );
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromCenter(
-                center: Offset(size.width * 0.5, size.height - 14),
+                center: Offset(size.width * 0.5, size.height - 16),
                 width: 32,
-                height: 6),
-            const Radius.circular(3),
+                height: 7),
+            const Radius.circular(4),
           ),
-          Paint()..color = ArcadeColors.cyan,
+          Paint()..color = ArcadeColors.primaryBlue,
         );
         canvas.drawCircle(
           Offset(size.width * 0.62, size.height * 0.48),
           5,
-          Paint()..color = ArcadeColors.textPrimary,
+          Paint()..color = Colors.white,
         );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _CartridgeArtPainter oldDelegate) =>
+  bool shouldRepaint(covariant _GamePreviewPainter oldDelegate) =>
       oldDelegate.game != game;
 }

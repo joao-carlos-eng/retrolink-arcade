@@ -21,19 +21,16 @@ class NeonText extends StatelessWidget {
     this.text, {
     super.key,
     this.style,
-    this.glowColor = ArcadeColors.cyan,
-    this.glowRadius = 10,
+    this.glowColor = ArcadeColors.primaryBlue,
+    this.glowRadius = 0,
     this.textAlign,
     this.maxLines,
   });
 
   @override
   Widget build(BuildContext context) {
-    final effectiveStyle = (style ?? ArcadeTheme.pixelTitle()).copyWith(
-      shadows: [
-        Shadow(color: glowColor.withValues(alpha: 0.75), blurRadius: glowRadius),
-      ],
-    );
+    final palette = AppTheme.paletteOf(context);
+    final effectiveStyle = (style ?? AppTheme.heading(color: palette.textPrimary));
     return Text(
       text,
       style: effectiveStyle,
@@ -46,7 +43,7 @@ class NeonText extends StatelessWidget {
 
 class ArcadePanel extends StatelessWidget {
   final Widget child;
-  final Color borderColor;
+  final Color? borderColor;
   final Color? backgroundColor;
   final EdgeInsetsGeometry padding;
   final double borderRadius;
@@ -55,30 +52,32 @@ class ArcadePanel extends StatelessWidget {
   const ArcadePanel({
     super.key,
     required this.child,
-    this.borderColor = ArcadeColors.borderSubtle,
+    this.borderColor,
     this.backgroundColor,
-    this.padding = const EdgeInsets.all(14),
-    this.borderRadius = 8,
+    this.padding = const EdgeInsets.all(16),
+    this.borderRadius = 16,
     this.glow = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: backgroundColor ?? ArcadeColors.bgPanel,
+        color: backgroundColor ?? palette.bgSurface,
         borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(color: borderColor, width: 1.6),
-        boxShadow: glow
-            ? [
-                BoxShadow(
-                  color: borderColor.withValues(alpha: 0.22),
-                  blurRadius: 14,
-                  spreadRadius: 1,
-                ),
-              ]
-            : null,
+        border: Border.all(
+          color: borderColor ?? palette.border,
+          width: glow ? 1.6 : 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: palette.shadow,
+            blurRadius: glow ? 16 : 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: child,
     );
@@ -97,7 +96,7 @@ class ArcadeButton extends StatelessWidget {
     super.key,
     required this.label,
     this.icon,
-    this.color = ArcadeColors.cyan,
+    this.color = ArcadeColors.primaryBlue,
     this.onPressed,
     this.filled = false,
     this.compact = false,
@@ -105,38 +104,57 @@ class ArcadeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     final enabled = onPressed != null;
-    final effectiveColor = enabled ? color : ArcadeColors.textMuted;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: enabled
-            ? () {
-                RetroSfx.play(RetroSound.tap);
-                onPressed!();
-              }
-            : null,
-        borderRadius: BorderRadius.circular(6),
-        child: Ink(
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? 10 : 14,
-            vertical: compact ? 8 : 12,
-          ),
-          decoration: BoxDecoration(
-            color: filled
-                ? (enabled ? color : ArcadeColors.bgCard)
-                : effectiveColor.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: effectiveColor, width: 1.6),
-            boxShadow: enabled
-                ? [
-                    BoxShadow(
-                      color: color.withValues(alpha: 0.2),
-                      blurRadius: 8,
-                    ),
-                  ]
-                : null,
-          ),
+    final effectiveColor = enabled ? color : palette.textSecondary;
+    final fgColor = filled
+        ? Colors.white
+        : effectiveColor;
+
+    return Container(
+      decoration: filled && enabled
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: color.withValues(alpha: 0.24),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            )
+          : null,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: enabled
+              ? () {
+                  RetroSfx.play(RetroSound.tap);
+                  onPressed!();
+                }
+              : null,
+          borderRadius: BorderRadius.circular(12),
+          child: Ink(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 12 : 16,
+              vertical: compact ? 9 : 13,
+            ),
+            decoration: BoxDecoration(
+              color: filled
+                  ? (enabled ? color : palette.bgSubtle)
+                  : (enabled
+                      ? color.withValues(alpha: palette.isDark ? 0.16 : 0.08)
+                      : palette.bgSubtle),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: filled
+                    ? (enabled ? color : palette.border)
+                    : (enabled ? color.withValues(alpha: 0.45) : palette.border),
+                width: 1.3,
+              ),
+            ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
@@ -144,8 +162,8 @@ class ArcadeButton extends StatelessWidget {
               if (icon != null) ...[
                 Icon(
                   icon,
-                  size: compact ? 15 : 18,
-                  color: filled && enabled ? ArcadeColors.bgVoid : effectiveColor,
+                  size: compact ? 16 : 19,
+                  color: filled && !enabled ? palette.textSecondary : fgColor,
                 ),
                 const SizedBox(width: 6),
               ],
@@ -154,9 +172,9 @@ class ArcadeButton extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: ArcadeTheme.pixelLabel(
-                    fontSize: compact ? 11 : 12,
-                    color: filled && enabled ? ArcadeColors.bgVoid : effectiveColor,
+                  style: AppTheme.label(
+                    fontSize: compact ? 12 : 13,
+                    color: filled && !enabled ? palette.textSecondary : fgColor,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -164,6 +182,7 @@ class ArcadeButton extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -177,24 +196,24 @@ class StatusBadge extends StatelessWidget {
   const StatusBadge({
     super.key,
     required this.text,
-    this.color = ArcadeColors.cyan,
+    this.color = ArcadeColors.primaryBlue,
     this.icon,
   });
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: color.withValues(alpha: 0.8), width: 1),
+        color: color.withValues(alpha: palette.isDark ? 0.20 : 0.12),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 12, color: color),
+            Icon(icon, size: 13, color: color),
             const SizedBox(width: 4),
           ],
           Flexible(
@@ -202,7 +221,11 @@ class StatusBadge extends StatelessWidget {
               text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: ArcadeTheme.pixelLabel(fontSize: 10, color: color),
+              style: AppTheme.caption(
+                fontSize: 11,
+                color: color,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -218,7 +241,7 @@ class PixelQrCode extends StatelessWidget {
   const PixelQrCode({
     super.key,
     required this.data,
-    this.size = 148,
+    this.size = 152,
   });
 
   @override
@@ -232,15 +255,19 @@ class PixelQrCode extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF4F9FF),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: ArcadeColors.cyan, width: 2),
-        boxShadow: [
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: ArcadeColors.primaryBlue.withValues(alpha: 0.3),
+          width: 1.5,
+        ),
+        boxShadow: const [
           BoxShadow(
-            color: ArcadeColors.cyan.withValues(alpha: 0.25),
+            color: Color(0x140F172A),
             blurRadius: 12,
+            offset: Offset(0, 4),
           ),
         ],
       ),
@@ -261,7 +288,7 @@ class _QrPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final count = image.moduleCount;
     final cell = size.width / count;
-    final paint = Paint()..color = const Color(0xFF070812);
+    final paint = Paint()..color = const Color(0xFF131B2E);
 
     for (var r = 0; r < count; r++) {
       for (var c = 0; c < count; c++) {
@@ -303,6 +330,8 @@ class GameScaffold extends StatefulWidget {
   final String? statusSubtext;
   final int p1Score;
   final int p2Score;
+  final Color p1Color;
+  final Color p2Color;
   final Widget child;
   final GameResultSummary? result;
   final bool waitingRematch;
@@ -318,6 +347,8 @@ class GameScaffold extends StatefulWidget {
     this.statusSubtext,
     required this.p1Score,
     required this.p2Score,
+    this.p1Color = ArcadeColors.primaryBlue,
+    this.p2Color = ArcadeColors.coral,
     required this.child,
     this.result,
     this.waitingRematch = false,
@@ -364,28 +395,31 @@ class _GameScaffoldState extends State<GameScaffold> {
   }
 
   Future<void> _confirmExit() async {
+    final palette = AppTheme.paletteOf(context);
     final shouldLeave = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
-          'SAIR DA PARTIDA?',
-          style: ArcadeTheme.pixelTitle(fontSize: 13, color: ArcadeColors.amber),
+          'Sair da partida?',
+          style: AppTheme.title(fontSize: 17, color: palette.textPrimary),
         ),
         content: Text(
           widget.config.playMode.isMultiplayer
-              ? 'Você voltará para o saguão ou menu principal.'
-              : 'Deseja encerrar a partida atual e voltar ao menu?',
-          style: ArcadeTheme.pixelLabel(fontSize: 12),
+              ? 'Você voltará para a sala de conexão.'
+              : 'Deseja encerrar a partida atual e voltar para os jogos?',
+          style: AppTheme.body(fontSize: 13, color: palette.textSecondary),
         ),
         actions: [
           ArcadeButton(
-            label: 'FICAR',
+            label: 'Continuar jogando',
             compact: true,
+            color: ArcadeColors.primaryBlue,
             onPressed: () => Navigator.of(ctx).pop(false),
           ),
           ArcadeButton(
-            label: 'SAIR',
-            color: ArcadeColors.magenta,
+            label: 'Sair',
+            color: ArcadeColors.coral,
+            filled: true,
             compact: true,
             onPressed: () => Navigator.of(ctx).pop(true),
           ),
@@ -399,9 +433,16 @@ class _GameScaffoldState extends State<GameScaffold> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     final session = widget.session;
     final config = widget.config;
     final ping = session.pingMs;
+
+    final modeText = config.playMode.isMultiplayer
+        ? '${session.activeTransportKind?.label ?? "Conectado"} • ${config.localSide.shortLabel}'
+        : (config.playMode == PlayMode.vsCpu
+            ? 'Contra o Robô (${config.difficulty.label})'
+            : '2 no mesmo celular');
 
     return PopScope(
       canPop: false,
@@ -414,14 +455,21 @@ class _GameScaffoldState extends State<GameScaffold> {
             children: [
               Column(
                 children: [
-                  // Top Arcade HUD
+                  // Modern Top Header & Scoreboard
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: const BoxDecoration(
-                      color: ArcadeColors.bgPanel,
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                    decoration: BoxDecoration(
+                      color: palette.bgSurface,
                       border: Border(
-                        bottom: BorderSide(color: ArcadeColors.borderSubtle, width: 1.5),
+                        bottom: BorderSide(color: palette.border, width: 1),
                       ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: palette.shadow,
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -430,17 +478,21 @@ class _GameScaffoldState extends State<GameScaffold> {
                           children: [
                             InkWell(
                               onTap: _confirmExit,
-                              borderRadius: BorderRadius.circular(6),
+                              borderRadius: BorderRadius.circular(10),
                               child: Container(
-                                padding: const EdgeInsets.all(6),
+                                padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(
-                                  border: Border.all(color: ArcadeColors.borderSubtle),
-                                  borderRadius: BorderRadius.circular(6),
+                                  color: palette.bgSubtle,
+                                  borderRadius: BorderRadius.circular(10),
                                 ),
-                                child: const Icon(Icons.arrow_back, size: 18, color: ArcadeColors.cyan),
+                                child: Icon(
+                                  Icons.arrow_back_rounded,
+                                  size: 20,
+                                  color: palette.textPrimary,
+                                ),
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -449,21 +501,18 @@ class _GameScaffoldState extends State<GameScaffold> {
                                     config.gameId.title,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: ArcadeTheme.pixelTitle(
-                                      fontSize: 11,
-                                      color: config.gameId.accentColor,
+                                    style: AppTheme.title(
+                                      fontSize: 16,
+                                      color: palette.textPrimary,
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
                                   Text(
-                                    config.playMode.isMultiplayer
-                                        ? '${session.activeTransportKind?.shortTag ?? "P2P"} • ${config.localSide.shortLabel}'
-                                        : (config.playMode == PlayMode.vsCpu
-                                            ? 'VS CPU (${config.difficulty.label})'
-                                            : '2P MESMO APARELHO'),
-                                    style: ArcadeTheme.pixelLabel(
-                                      fontSize: 9,
-                                      color: ArcadeColors.textMuted,
+                                    modeText,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTheme.caption(
+                                      fontSize: 11,
+                                      color: palette.textSecondary,
                                     ),
                                   ),
                                 ],
@@ -471,76 +520,97 @@ class _GameScaffoldState extends State<GameScaffold> {
                             ),
                             if (config.playMode.isMultiplayer) ...[
                               StatusBadge(
-                                text: ping != null ? '${ping}ms' : 'LINK',
+                                text: ping != null ? '${ping}ms' : 'Online',
                                 color: ping != null && ping > 140
                                     ? ArcadeColors.amber
-                                    : ArcadeColors.green,
+                                    : ArcadeColors.emerald,
                                 icon: Icons.wifi_tethering,
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 4),
                               IconButton(
-                                tooltip: 'Emotes rápidos',
+                                tooltip: 'Enviar reação',
                                 padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                constraints: const BoxConstraints(
+                                    minWidth: 34, minHeight: 34),
                                 icon: Icon(
-                                  Icons.chat_bubble_outline,
-                                  size: 18,
-                                  color: _showEmoteBar ? ArcadeColors.amber : ArcadeColors.textMuted,
+                                  Icons.sentiment_satisfied_alt_rounded,
+                                  size: 20,
+                                  color: _showEmoteBar
+                                      ? ArcadeColors.amber
+                                      : palette.textSecondary,
                                 ),
-                                onPressed: () => setState(() => _showEmoteBar = !_showEmoteBar),
+                                onPressed: () =>
+                                    setState(() => _showEmoteBar = !_showEmoteBar),
                               ),
                             ],
                             ...widget.extraActions,
                             IconButton(
-                              tooltip: 'Som 8-bit',
+                              tooltip: 'Som',
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                              constraints: const BoxConstraints(
+                                  minWidth: 34, minHeight: 34),
                               icon: Icon(
-                                session.sfxEnabled ? Icons.volume_up : Icons.volume_off,
-                                size: 18,
-                                color: session.sfxEnabled ? ArcadeColors.cyan : ArcadeColors.textMuted,
+                                session.sfxEnabled
+                                    ? Icons.volume_up_rounded
+                                    : Icons.volume_off_rounded,
+                                size: 20,
+                                color: session.sfxEnabled
+                                    ? ArcadeColors.primaryBlue
+                                    : palette.textSecondary,
                               ),
                               onPressed: session.toggleSfx,
                             ),
                             IconButton(
-                              tooltip: 'Filtro CRT',
+                              tooltip: session.darkMode
+                                  ? 'Modo claro'
+                                  : 'Modo escuro',
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                              constraints: const BoxConstraints(
+                                  minWidth: 34, minHeight: 34),
                               icon: Icon(
-                                Icons.tv,
-                                size: 18,
-                                color: session.crtEnabled ? ArcadeColors.magenta : ArcadeColors.textMuted,
+                                session.darkMode
+                                    ? Icons.light_mode_rounded
+                                    : Icons.dark_mode_rounded,
+                                size: 20,
+                                color: session.darkMode
+                                    ? ArcadeColors.amber
+                                    : palette.textSecondary,
                               ),
-                              onPressed: session.toggleCrt,
+                              onPressed: session.toggleDarkMode,
                             ),
                           ],
                         ),
-                        const SizedBox(height: 6),
-                        // Scoreboard & Turn Bar
+                        const SizedBox(height: 8),
+                        // Scoreboard & Turn Strip
                         Row(
                           children: [
                             Expanded(
                               child: _PlayerScoreChip(
-                                sideLabel: 'P1',
                                 name: config.hostName,
                                 score: widget.p1Score,
-                                color: ArcadeColors.cyan,
-                                isLocal: config.localSide == PlayerSide.p1 && config.playMode.isMultiplayer,
+                                color: widget.p1Color,
+                                isLocal: config.localSide == PlayerSide.p1 &&
+                                    config.playMode.isMultiplayer,
                               ),
                             ),
                             Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 6),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
                                 decoration: BoxDecoration(
-                                  color: widget.turnColor.withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: widget.turnColor, width: 1.2),
+                                  color: widget.turnColor.withValues(
+                                      alpha: palette.isDark ? 0.22 : 0.12),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color:
+                                        widget.turnColor.withValues(alpha: 0.4),
+                                  ),
                                 ),
                                 child: Text(
                                   widget.turnLabel,
-                                  style: ArcadeTheme.pixelLabel(
-                                    fontSize: 10,
+                                  style: AppTheme.caption(
+                                    fontSize: 11,
                                     color: widget.turnColor,
                                     fontWeight: FontWeight.w700,
                                   ),
@@ -549,30 +619,32 @@ class _GameScaffoldState extends State<GameScaffold> {
                             ),
                             Expanded(
                               child: _PlayerScoreChip(
-                                sideLabel: 'P2',
                                 name: config.guestName,
                                 score: widget.p2Score,
-                                color: ArcadeColors.magenta,
+                                color: widget.p2Color,
                                 alignRight: true,
-                                isLocal: config.localSide == PlayerSide.p2 && config.playMode.isMultiplayer,
+                                isLocal: config.localSide == PlayerSide.p2 &&
+                                    config.playMode.isMultiplayer,
                               ),
                             ),
                           ],
                         ),
                         if (widget.statusSubtext != null) ...[
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 6),
                           Text(
                             widget.statusSubtext!,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: ArcadeTheme.pixelLabel(
-                              fontSize: 10,
-                              color: ArcadeColors.amber,
+                            textAlign: TextAlign.center,
+                            style: AppTheme.caption(
+                              fontSize: 12,
+                              color: palette.textSecondary,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
                         if (_showEmoteBar && config.playMode.isMultiplayer) ...[
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 8),
                           SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: Row(
@@ -602,22 +674,23 @@ class _GameScaffoldState extends State<GameScaffold> {
                 ],
               ),
 
-              // Floating Remote Emote Toast
+              // Floating Remote Reaction Toast
               if (_visibleEmote != null)
                 Positioned(
-                  top: 96,
+                  top: 108,
                   left: 16,
                   right: 16,
                   child: Center(
                     child: ArcadePanel(
                       borderColor: ArcadeColors.amber,
-                      backgroundColor: ArcadeColors.bgCard,
                       glow: true,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      borderRadius: 999,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
                       child: Text(
                         '${_visibleEmote!.sender}: ${_visibleEmote!.emote}',
-                        style: ArcadeTheme.pixelLabel(
-                          fontSize: 12,
+                        style: AppTheme.label(
+                          fontSize: 13,
                           color: ArcadeColors.amber,
                         ),
                       ),
@@ -625,37 +698,54 @@ class _GameScaffoldState extends State<GameScaffold> {
                   ),
                 ),
 
-              // Connection lost banner
+              // Connection lost modal
               if (config.playMode.isMultiplayer && !session.isConnected)
                 Positioned.fill(
                   child: Container(
-                    color: ArcadeColors.bgVoid.withValues(alpha: 0.88),
+                    color: Colors.black.withValues(alpha: 0.55),
                     padding: const EdgeInsets.all(24),
                     child: Center(
                       child: ArcadePanel(
-                        borderColor: ArcadeColors.red,
-                        glow: true,
+                        borderRadius: 20,
+                        padding: const EdgeInsets.all(24),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.link_off, color: ArcadeColors.red, size: 42),
-                            const SizedBox(height: 12),
-                            NeonText(
-                              'CONEXÃO PERDIDA',
-                              glowColor: ArcadeColors.red,
-                              style: ArcadeTheme.pixelTitle(fontSize: 14, color: ArcadeColors.red),
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: ArcadeColors.coral.withValues(alpha: 0.12),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.link_off_rounded,
+                                color: ArcadeColors.coral,
+                                size: 36,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              'Conexão perdida',
+                              style: AppTheme.heading(
+                                fontSize: 18,
+                                color: palette.textPrimary,
+                              ),
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              'O outro aparelho foi desconectado da partida.',
+                              'O outro aparelho saiu da partida.',
                               textAlign: TextAlign.center,
-                              style: ArcadeTheme.pixelLabel(fontSize: 12),
+                              style: AppTheme.body(
+                                fontSize: 13,
+                                color: palette.textSecondary,
+                              ),
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 18),
                             ArcadeButton(
-                              label: 'VOLTAR AO MENU',
-                              icon: Icons.home,
-                              color: ArcadeColors.cyan,
+                              label: 'Voltar ao início',
+                              icon: Icons.home_rounded,
+                              filled: true,
+                              color: ArcadeColors.primaryBlue,
                               onPressed: () => Navigator.of(context).pop(),
                             ),
                           ],
@@ -669,43 +759,53 @@ class _GameScaffoldState extends State<GameScaffold> {
               if (widget.result != null)
                 Positioned.fill(
                   child: Container(
-                    color: ArcadeColors.bgVoid.withValues(alpha: 0.84),
-                    padding: const EdgeInsets.all(20),
+                    color: Colors.black.withValues(alpha: 0.48),
+                    padding: const EdgeInsets.all(24),
                     child: Center(
                       child: ArcadePanel(
+                        borderRadius: 22,
                         borderColor: widget.result!.accentColor,
-                        backgroundColor: ArcadeColors.bgPanel,
                         glow: true,
-                        padding: const EdgeInsets.all(20),
+                        padding: const EdgeInsets.all(24),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              widget.result!.isDraw
-                                  ? Icons.handshake
-                                  : (widget.result!.isWin
-                                      ? Icons.emoji_events
-                                      : Icons.videogame_asset_off),
-                              size: 48,
-                              color: widget.result!.accentColor,
-                            ),
-                            const SizedBox(height: 14),
-                            NeonText(
-                              widget.result!.title,
-                              glowColor: widget.result!.accentColor,
-                              textAlign: TextAlign.center,
-                              style: ArcadeTheme.pixelTitle(
-                                fontSize: 16,
+                            Container(
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: widget.result!.accentColor
+                                    .withValues(alpha: 0.14),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                widget.result!.isDraw
+                                    ? Icons.handshake_rounded
+                                    : (widget.result!.isWin
+                                        ? Icons.emoji_events_rounded
+                                        : Icons.sports_esports_rounded),
+                                size: 42,
                                 color: widget.result!.accentColor,
                               ),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 14),
+                            Text(
+                              widget.result!.title,
+                              textAlign: TextAlign.center,
+                              style: AppTheme.heading(
+                                fontSize: 20,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
                             Text(
                               widget.result!.subtitle,
                               textAlign: TextAlign.center,
-                              style: ArcadeTheme.pixelLabel(fontSize: 12),
+                              style: AppTheme.body(
+                                fontSize: 13,
+                                color: palette.textSecondary,
+                              ),
                             ),
-                            const SizedBox(height: 18),
+                            const SizedBox(height: 20),
                             Wrap(
                               spacing: 10,
                               runSpacing: 10,
@@ -713,17 +813,19 @@ class _GameScaffoldState extends State<GameScaffold> {
                               children: [
                                 ArcadeButton(
                                   label: widget.waitingRematch
-                                      ? 'AGUARDANDO P2...'
-                                      : 'REVANCHE',
-                                  icon: Icons.replay,
-                                  color: ArcadeColors.green,
+                                      ? 'Aguardando amigo...'
+                                      : 'Jogar de novo',
+                                  icon: Icons.replay_rounded,
+                                  color: ArcadeColors.emerald,
                                   filled: !widget.waitingRematch,
-                                  onPressed: widget.waitingRematch ? null : widget.onRematch,
+                                  onPressed: widget.waitingRematch
+                                      ? null
+                                      : widget.onRematch,
                                 ),
                                 ArcadeButton(
-                                  label: 'SAIR',
-                                  icon: Icons.exit_to_app,
-                                  color: ArcadeColors.magenta,
+                                  label: 'Voltar',
+                                  icon: Icons.arrow_back_rounded,
+                                  color: palette.textSecondary,
                                   onPressed: () => Navigator.of(context).pop(),
                                 ),
                               ],
@@ -743,7 +845,6 @@ class _GameScaffoldState extends State<GameScaffold> {
 }
 
 class _PlayerScoreChip extends StatelessWidget {
-  final String sideLabel;
   final String name;
   final int score;
   final Color color;
@@ -751,7 +852,6 @@ class _PlayerScoreChip extends StatelessWidget {
   final bool isLocal;
 
   const _PlayerScoreChip({
-    required this.sideLabel,
     required this.name,
     required this.score,
     required this.color,
@@ -761,13 +861,14 @@ class _PlayerScoreChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: ArcadeColors.bgCard,
-        borderRadius: BorderRadius.circular(5),
+        color: palette.bgSubtle,
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isLocal ? color : color.withValues(alpha: 0.45),
+          color: isLocal ? color : palette.border,
           width: isLocal ? 1.5 : 1.0,
         ),
       ),
@@ -776,41 +877,45 @@ class _PlayerScoreChip extends StatelessWidget {
             alignRight ? MainAxisAlignment.end : MainAxisAlignment.start,
         children: [
           if (!alignRight) ...[
-            Text(
-              '$sideLabel ',
-              style: ArcadeTheme.pixelLabel(fontSize: 10, color: color),
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
+            const SizedBox(width: 6),
             Expanded(
               child: Text(
                 name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: ArcadeTheme.pixelLabel(fontSize: 10),
+                style: AppTheme.label(fontSize: 12, color: palette.textPrimary),
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 6),
             Text(
               '$score',
-              style: ArcadeTheme.pixelTitle(fontSize: 11, color: color),
+              style: AppTheme.title(fontSize: 15, color: color),
             ),
           ] else ...[
             Text(
               '$score',
-              style: ArcadeTheme.pixelTitle(fontSize: 11, color: color),
+              style: AppTheme.title(fontSize: 15, color: color),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 6),
             Expanded(
               child: Text(
                 name,
                 textAlign: TextAlign.right,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: ArcadeTheme.pixelLabel(fontSize: 10),
+                style: AppTheme.label(fontSize: 12, color: palette.textPrimary),
               ),
             ),
-            Text(
-              ' $sideLabel',
-              style: ArcadeTheme.pixelLabel(fontSize: 10, color: color),
+            const SizedBox(width: 6),
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
           ],
         ],

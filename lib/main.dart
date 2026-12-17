@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/session/session_controller.dart';
 import 'core/theme/arcade_theme.dart';
-import 'core/widgets/crt_overlay.dart';
 import 'features/home/home_screen.dart';
 
 void main() {
@@ -44,19 +43,12 @@ class _RetroLinkAppState extends State<RetroLinkApp> {
       animation: _session,
       builder: (context, _) {
         return MaterialApp(
-          title: 'RetroLink Arcade',
+          title: 'Jogos Clássicos',
           debugShowCheckedModeBanner: false,
-          theme: ArcadeTheme.darkTheme,
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: _session.darkMode ? ThemeMode.dark : ThemeMode.light,
           home: HomeScreen(session: _session),
-          builder: (context, child) {
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                ?child,
-                CrtOverlay(enabled: _session.crtEnabled),
-              ],
-            );
-          },
         );
       },
     );
