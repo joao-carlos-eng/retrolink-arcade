@@ -9,7 +9,11 @@ enum GameId {
   checkers,
   tictactoe,
   connect4,
-  pong;
+  pong,
+  ludo,
+  domino,
+  dotsAndBoxes,
+  memory;
 
   String get title {
     switch (this) {
@@ -23,6 +27,14 @@ enum GameId {
         return 'Ligue 4';
       case GameId.pong:
         return 'Pong';
+      case GameId.ludo:
+        return 'Ludo';
+      case GameId.domino:
+        return 'Dominó';
+      case GameId.dotsAndBoxes:
+        return 'Pontos e Caixas';
+      case GameId.memory:
+        return 'Memória';
     }
   }
 
@@ -38,6 +50,14 @@ enum GameId {
         return 'Solte as fichas e conecte 4 primeiro';
       case GameId.pong:
         return 'Rebata a bola em tempo real';
+      case GameId.ludo:
+        return 'Corra com seus 4 peões até o centro';
+      case GameId.domino:
+        return 'Combine as pontas e bata primeiro';
+      case GameId.dotsAndBoxes:
+        return 'Feche mais quadrados que os amigos';
+      case GameId.memory:
+        return 'Encontre os pares e marque mais pontos';
     }
   }
 
@@ -49,9 +69,33 @@ enum GameId {
       case GameId.checkers:
       case GameId.tictactoe:
       case GameId.connect4:
+      case GameId.ludo:
+      case GameId.domino:
+      case GameId.dotsAndBoxes:
+      case GameId.memory:
         return 'Turnos';
     }
   }
+
+  int get maxPlayers {
+    switch (this) {
+      case GameId.ludo:
+      case GameId.domino:
+      case GameId.dotsAndBoxes:
+      case GameId.memory:
+        return 4;
+      case GameId.battleship:
+      case GameId.checkers:
+      case GameId.tictactoe:
+      case GameId.connect4:
+      case GameId.pong:
+        return 2;
+    }
+  }
+
+  bool get supportsUpTo4 => maxPlayers >= 4;
+
+  String get playersBadge => maxPlayers > 2 ? '2–4P' : '2P';
 
   Color get accentColor {
     switch (this) {
@@ -65,6 +109,14 @@ enum GameId {
         return ArcadeColors.red;
       case GameId.pong:
         return ArcadeColors.indigo;
+      case GameId.ludo:
+        return const Color(0xFF0EA5E9);
+      case GameId.domino:
+        return const Color(0xFF7C3AED);
+      case GameId.dotsAndBoxes:
+        return const Color(0xFFEA580C);
+      case GameId.memory:
+        return const Color(0xFFDB2777);
     }
   }
 
@@ -78,16 +130,58 @@ enum GameId {
 
 enum PlayerSide {
   p1,
-  p2;
+  p2,
+  p3,
+  p4;
 
   PlayerSide get opponent => this == PlayerSide.p1 ? PlayerSide.p2 : PlayerSide.p1;
 
-  String get shortLabel => this == PlayerSide.p1 ? 'P1' : 'P2';
+  String get shortLabel => 'P${index + 1}';
+
+  Color get color {
+    switch (this) {
+      case PlayerSide.p1:
+        return ArcadeColors.primaryBlue;
+      case PlayerSide.p2:
+        return ArcadeColors.coral;
+      case PlayerSide.p3:
+        return ArcadeColors.emerald;
+      case PlayerSide.p4:
+        return ArcadeColors.amber;
+    }
+  }
+
+  String get colorName {
+    switch (this) {
+      case PlayerSide.p1:
+        return 'Azul';
+      case PlayerSide.p2:
+        return 'Vermelho';
+      case PlayerSide.p3:
+        return 'Verde';
+      case PlayerSide.p4:
+        return 'Amarelo';
+    }
+  }
+
+  PlayerSide next(int playerCount) =>
+      PlayerSide.values[(index + 1) % playerCount];
+
+  static PlayerSide fromIndex(int idx) =>
+      PlayerSide.values[idx.clamp(0, PlayerSide.values.length - 1)];
+
+  static PlayerSide? fromWire(String? raw) {
+    for (final side in PlayerSide.values) {
+      if (side.name == raw) return side;
+    }
+    return null;
+  }
 }
 
 enum MessageType {
   hello,
   helloAck,
+  roomState,
   gameSelect,
   ready,
   startMatch,

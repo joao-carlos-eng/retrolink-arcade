@@ -20,12 +20,17 @@ class BluetoothTransport implements GameTransport {
       StreamController<List<DiscoveredPeer>>.broadcast();
   final StreamController<String> _messagesController =
       StreamController<String>.broadcast();
+  final StreamController<IncomingPeerMessage> _incomingPeerController =
+      StreamController<IncomingPeerMessage>.broadcast();
+  final StreamController<PeerLinkEvent> _peerEventController =
+      StreamController<PeerLinkEvent>.broadcast();
   final StreamController<String> _logController =
       StreamController<String>.broadcast();
   final StreamController<String> _errorController =
       StreamController<String>.broadcast();
 
   final Map<String, DiscoveredPeer> _peersById = <String, DiscoveredPeer>{};
+  final Set<String> _connectedPeerIds = <String>{};
   StreamSubscription<dynamic>? _eventSub;
   TransportConnectionState _state = TransportConnectionState.idle;
   bool _disposed = false;
@@ -149,9 +154,19 @@ class BluetoothTransport implements GameTransport {
   Stream<String> get incomingMessages => _messagesController.stream;
 
   @override
+  Stream<IncomingPeerMessage> get incomingPeerMessages =>
+      _incomingPeerController.stream;
+
+  @override
+  Stream<PeerLinkEvent> get peerEvents => _peerEventController.stream;
+
+  @override
   Stream<String> get logStream => _logController.stream;
 
   Stream<String> get errorStream => _errorController.stream;
+
+  @override
+  int get connectedPeerCount => _connectedPeerIds.length;
 
   @override
   Future<bool> isAvailable() => checkAvailable();
@@ -206,9 +221,34 @@ class BluetoothTransport implements GameTransport {
     if (_disposed || raw is! Map) return;
     final eventType = raw['event']?.toString();
     switch (eventType) {
+      case 'peer_connected':
+        final peerId = raw['peerId']?.toString() ?? 'bt-peer';
+        final peerName = raw['peerName']?.toString();
+        _connectedPeerIds.add(peerId);
+        if (!_peerEventController.isClosed) {
+          _peerEventController.add(
+            PeerLinkEvent(
+              peerId: peerId,
+              peerName: peerName,
+              connected: true,
+            ),
+          );
+        }
+        _setState(TransportConnectionState.connected);
+        break;
+      case 'peer_disconnected':
+        final peerId = raw['peerId']?.toString() ?? 'bt-peer';
+        _connectedPeerIds.remove(peerId);
+        if (!_peerEventController.isClosed) {
+          _peerEventController.add(
+            PeerLinkEvent(peerId: peerId, connected: false),
+          );
+        }
+        break;
       case 'state':
         final stateName = raw['state']?.toString();
         final peerName = raw['peerName']?.toString();
+        final peerId = raw['peerId']?.toString();
         switch (stateName) {
           case 'hosting':
             _setState(TransportConnectionState.hosting);
@@ -219,10 +259,30 @@ class BluetoothTransport implements GameTransport {
             _log('Conectando via Bluetooth a ${peerName ?? 'aparelho'}...');
             break;
           case 'connected':
+            if (peerId != null && _connectedPeerIds.add(peerId)) {
+              if (!_peerEventController.isClosed) {
+                _peerEventController.add(
+                  PeerLinkEvent(
+                    peerId: peerId,
+                    peerName: peerName,
+                    connected: true,
+                  ),
+                );
+              }
+            }
             _setState(TransportConnectionState.connected);
             _log('Conectado via Bluetooth a ${peerName ?? 'oponente'}!');
             break;
           case 'disconnected':
+            if (_connectedPeerIds.isNotEmpty) {
+              for (final id in _connectedPeerIds.toList()) {
+                if (!_peerEventController.isClosed) {
+                  _peerEventController
+                      .add(PeerLinkEvent(peerId: id, connected: false));
+                }
+              }
+              _connectedPeerIds.clear();
+            }
             if (_state != TransportConnectionState.idle) {
               _setState(TransportConnectionState.disconnected);
               _log('Conexão Bluetooth encerrada.');
@@ -239,8 +299,16 @@ class BluetoothTransport implements GameTransport {
         break;
       case 'message':
         final data = raw['data']?.toString();
-        if (data != null && data.isNotEmpty && !_messagesController.isClosed) {
-          _messagesController.add(data);
+        final peerId = raw['peerId']?.toString() ??
+            (_connectedPeerIds.isNotEmpty ? _connectedPeerIds.first : 'bt-peer');
+        if (data != null && data.isNotEmpty) {
+          if (!_messagesController.isClosed) {
+            _messagesController.add(data);
+          }
+          if (!_incomingPeerController.isClosed) {
+            _incomingPeerController
+                .add(IncomingPeerMessage(peerId: peerId, data: data));
+          }
         }
         break;
       case 'error':
@@ -423,12 +491,54 @@ class BluetoothTransport implements GameTransport {
   }
 
   @override
+  Future<void> sendToPeer(String peerId, String encodedMessage) async {
+    if (_state != TransportConnectionState.connected) return;
+    try {
+      await _method.invokeMethod<bool>('send', <String, dynamic>{
+        'data': encodedMessage,
+        'peerId': peerId,
+      });
+    } on PlatformException catch (e) {
+      _log('Erro ao enviar Bluetooth para $peerId: ${e.message}');
+    } on MissingPluginException {
+      await send(encodedMessage);
+    }
+  }
+
+  @override
+  Future<void> sendExceptPeer(
+      String excludedPeerId, String encodedMessage) async {
+    if (_state != TransportConnectionState.connected) return;
+    try {
+      await _method.invokeMethod<bool>('send', <String, dynamic>{
+        'data': encodedMessage,
+        'excludePeerId': excludedPeerId,
+      });
+    } on PlatformException catch (e) {
+      _log('Erro ao encaminhar Bluetooth: ${e.message}');
+    } on MissingPluginException {
+      await send(encodedMessage);
+    }
+  }
+
+  @override
+  Future<void> setAcceptingNewPeers(bool accepting) async {
+    if (kIsWeb) return;
+    try {
+      await _method.invokeMethod<bool>('setAcceptingNewPeers', <String, dynamic>{
+        'accepting': accepting,
+      });
+    } catch (_) {}
+  }
+
+  @override
   Future<void> disconnect() async {
     if (!kIsWeb) {
       try {
         await _method.invokeMethod('disconnect');
       } catch (_) {}
     }
+    _connectedPeerIds.clear();
     _setState(TransportConnectionState.disconnected);
   }
 
@@ -446,6 +556,8 @@ class BluetoothTransport implements GameTransport {
     await _stateController.close();
     await _peersController.close();
     await _messagesController.close();
+    await _incomingPeerController.close();
+    await _peerEventController.close();
     await _logController.close();
     await _errorController.close();
   }

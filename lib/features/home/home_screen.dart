@@ -11,6 +11,10 @@ import '../../core/widgets/arcade_widgets.dart';
 import '../../games/battleship/battleship_screen.dart';
 import '../../games/checkers/checkers_screen.dart';
 import '../../games/connect4/connect4_screen.dart';
+import '../../games/domino/domino_screen.dart';
+import '../../games/dots_and_boxes/dots_and_boxes_screen.dart';
+import '../../games/ludo/ludo_screen.dart';
+import '../../games/memory/memory_screen.dart';
 import '../../games/pong/pong_screen.dart';
 import '../../games/tictactoe/tictactoe_screen.dart';
 import '../lobby/lobby_screen.dart';
@@ -26,6 +30,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   PlayMode _localMode = PlayMode.vsCpu;
+  int _gameFilter = 0; // 0 = Todos, 1 = Até 4P, 2 = 2P
 
   @override
   void initState() {
@@ -116,6 +121,11 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final palette = AppTheme.paletteOf(context);
     final session = widget.session;
+    final visibleGames = GameId.values.where((g) {
+      if (_gameFilter == 1) return g.supportsUpTo4;
+      if (_gameFilter == 2) return !g.supportsUpTo4;
+      return true;
+    }).toList();
 
     return Scaffold(
       body: SafeArea(
@@ -176,7 +186,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        'Batalha Naval, Damas e mais — via Bluetooth ou Wi-Fi',
+                                        'Ludo, Dominó, Batalha Naval e mais — até 4 jogadores',
                                         style: AppTheme.caption(
                                           fontSize: 12,
                                           color: palette.textSecondary,
@@ -319,7 +329,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         children: [
                           _ModeQuickCard(
                             title: 'Via Bluetooth',
-                            subtitle: 'Parear celulares',
+                            subtitle: 'Até 4 celulares',
                             icon: Icons.bluetooth_searching_rounded,
                             color: ArcadeColors.primaryBlue,
                             badge: 'Sem internet',
@@ -327,7 +337,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           _ModeQuickCard(
                             title: 'Via Wi-Fi / Roteador',
-                            subtitle: 'Mesma rede ou roteado',
+                            subtitle: 'Até 4 no mesmo Wi-Fi',
                             icon: Icons.wifi_tethering_rounded,
                             color: ArcadeColors.coral,
                             badge: 'IP / QR',
@@ -335,7 +345,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           _ModeQuickCard(
                             title: 'Contra o Robô',
-                            subtitle: 'Jogar sozinho offline',
+                            subtitle: 'Solo contra 1–3 robôs',
                             icon: Icons.smart_toy_rounded,
                             color: ArcadeColors.emerald,
                             badge: _localMode == PlayMode.vsCpu
@@ -348,8 +358,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             },
                           ),
                           _ModeQuickCard(
-                            title: '2 no Mesmo Celular',
-                            subtitle: 'Passar e jogar local',
+                            title: 'Mesmo Celular',
+                            subtitle: '2 a 4 pessoas local',
                             icon: Icons.people_alt_rounded,
                             color: ArcadeColors.amber,
                             badge: _localMode == PlayMode.local2P
@@ -382,7 +392,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           StatusBadge(
                             text: _localMode == PlayMode.vsCpu
                                 ? 'Modo: Contra o Robô'
-                                : 'Modo: 2 no Celular',
+                                : 'Modo: Mesmo Celular',
                             color: _localMode == PlayMode.vsCpu
                                 ? ArcadeColors.emerald
                                 : ArcadeColors.amber,
@@ -391,23 +401,103 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: 10),
 
+                      // Filter pills + 2-4P player count selector
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          ArcadeButton(
+                            label: 'Todos (${GameId.values.length})',
+                            color: ArcadeColors.primaryBlue,
+                            filled: _gameFilter == 0,
+                            compact: true,
+                            onPressed: () {
+                              RetroSfx.play(RetroSound.tap);
+                              setState(() => _gameFilter = 0);
+                            },
+                          ),
+                          ArcadeButton(
+                            label:
+                                'Até 4P (${GameId.values.where((g) => g.supportsUpTo4).length})',
+                            icon: Icons.groups_rounded,
+                            color: ArcadeColors.emerald,
+                            filled: _gameFilter == 1,
+                            compact: true,
+                            onPressed: () {
+                              RetroSfx.play(RetroSound.tap);
+                              setState(() => _gameFilter = 1);
+                            },
+                          ),
+                          ArcadeButton(
+                            label:
+                                '2P (${GameId.values.where((g) => !g.supportsUpTo4).length})',
+                            color: ArcadeColors.coral,
+                            filled: _gameFilter == 2,
+                            compact: true,
+                            onPressed: () {
+                              RetroSfx.play(RetroSound.tap);
+                              setState(() => _gameFilter = 2);
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      ArcadePanel(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        borderRadius: 14,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              'Jogadores (2–4P):',
+                              style: AppTheme.label(
+                                fontSize: 12,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                            for (final count in const <int>[2, 3, 4])
+                              ArcadeButton(
+                                label: '${count}P',
+                                color: ArcadeColors.emerald,
+                                filled: session.localPlayerCount == count,
+                                compact: true,
+                                onPressed: () {
+                                  RetroSfx.play(RetroSound.tap);
+                                  session.setLocalPlayerCount(count);
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
                       GridView.builder(
-                        itemCount: GameId.values.length,
+                        itemCount: visibleGames.length,
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: crossCount,
                           crossAxisSpacing: 12,
                           mainAxisSpacing: 12,
-                          mainAxisExtent: 154,
+                          mainAxisExtent: 158,
                         ),
                         itemBuilder: (context, idx) {
-                          final game = GameId.values[idx];
+                          final game = visibleGames[idx];
+                          final count = game.supportsUpTo4
+                              ? session.localPlayerCount
+                              : 2;
+                          final localLabel = _localMode == PlayMode.vsCpu
+                              ? (game.supportsUpTo4
+                                  ? 'Solo (${count}P)'
+                                  : 'Jogar solo')
+                              : 'Jogar ${count}P';
                           return _GameCard(
                             game: game,
-                            localModeLabel: _localMode == PlayMode.vsCpu
-                                ? 'Jogar solo'
-                                : 'Jogar 2P',
+                            localModeLabel: localLabel,
                             onPlayLocal: () => _launchLocalGame(game),
                             onPlayMultiplayer: () =>
                                 _openLobby(LobbyTab.lan, preselect: game),
@@ -438,6 +528,14 @@ Widget buildGameScreen(SessionController session, MatchConfig config) {
       return Connect4Screen(session: session, config: config);
     case GameId.pong:
       return PongScreen(session: session, config: config);
+    case GameId.ludo:
+      return LudoScreen(session: session, config: config);
+    case GameId.domino:
+      return DominoScreen(session: session, config: config);
+    case GameId.dotsAndBoxes:
+      return DotsAndBoxesScreen(session: session, config: config);
+    case GameId.memory:
+      return MemoryScreen(session: session, config: config);
   }
 }
 
@@ -614,10 +712,12 @@ class _GameCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
                         StatusBadge(
-                          text: game.modeBadge,
-                          color: accent,
+                          text: game.playersBadge,
+                          color: game.supportsUpTo4
+                              ? ArcadeColors.emerald
+                              : palette.textSecondary,
                         ),
                       ],
                     ),
@@ -733,16 +833,22 @@ class _GamePreviewPainter extends CustomPainter {
           ..color = const Color(0xFF94A3B8)
           ..strokeWidth = 2.4
           ..strokeCap = StrokeCap.round;
-        canvas.drawLine(Offset(size.width / 3, 6), Offset(size.width / 3, size.height - 6), line);
-        canvas.drawLine(Offset(size.width * 2 / 3, 6), Offset(size.width * 2 / 3, size.height - 6), line);
-        canvas.drawLine(Offset(6, size.height / 3), Offset(size.width - 6, size.height / 3), line);
-        canvas.drawLine(Offset(6, size.height * 2 / 3), Offset(size.width - 6, size.height * 2 / 3), line);
+        canvas.drawLine(Offset(size.width / 3, 6),
+            Offset(size.width / 3, size.height - 6), line);
+        canvas.drawLine(Offset(size.width * 2 / 3, 6),
+            Offset(size.width * 2 / 3, size.height - 6), line);
+        canvas.drawLine(Offset(6, size.height / 3),
+            Offset(size.width - 6, size.height / 3), line);
+        canvas.drawLine(Offset(6, size.height * 2 / 3),
+            Offset(size.width - 6, size.height * 2 / 3), line);
         final xPaint = Paint()
           ..color = ArcadeColors.primaryBlue
           ..strokeWidth = 3.2
           ..strokeCap = StrokeCap.round;
-        canvas.drawLine(const Offset(6, 12), Offset(size.width * 0.28, 28), xPaint);
-        canvas.drawLine(Offset(size.width * 0.28, 12), const Offset(6, 28), xPaint);
+        canvas.drawLine(
+            const Offset(6, 12), Offset(size.width * 0.28, 28), xPaint);
+        canvas.drawLine(
+            Offset(size.width * 0.28, 12), const Offset(6, 28), xPaint);
         canvas.drawCircle(
           Offset(size.width * 0.5, size.height * 0.5),
           size.width * 0.12,
@@ -764,7 +870,9 @@ class _GamePreviewPainter extends CustomPainter {
         for (var r = 0; r < rows; r++) {
           for (var c = 0; c < cols; c++) {
             Color color = Colors.white;
-            if (r == 3 && (c == 0 || c == 1 || c == 2)) color = ArcadeColors.sunnyYellow;
+            if (r == 3 && (c == 0 || c == 1 || c == 2)) {
+              color = ArcadeColors.sunnyYellow;
+            }
             if (r == 2 && c == 1) color = ArcadeColors.coral;
             if (r == 1 && c == 1) color = ArcadeColors.sunnyYellow;
             canvas.drawCircle(
@@ -811,6 +919,142 @@ class _GamePreviewPainter extends CustomPainter {
           5,
           Paint()..color = Colors.white,
         );
+
+      case GameId.ludo:
+        final s = math.min(size.width, size.height);
+        final pad = (size.height - s) / 2;
+        final box = Rect.fromLTWH(0, pad, s, s);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(box, const Radius.circular(8)),
+          Paint()..color = Colors.white,
+        );
+        final q = s * 0.40;
+        canvas.drawRect(Rect.fromLTWH(0, pad, q, q),
+            Paint()..color = ArcadeColors.primaryBlue);
+        canvas.drawRect(Rect.fromLTWH(s - q, pad, q, q),
+            Paint()..color = ArcadeColors.coral);
+        canvas.drawRect(Rect.fromLTWH(s - q, pad + s - q, q, q),
+            Paint()..color = ArcadeColors.emerald);
+        canvas.drawRect(Rect.fromLTWH(0, pad + s - q, q, q),
+            Paint()..color = ArcadeColors.amber);
+        canvas.drawCircle(
+          Offset(s / 2, pad + s / 2),
+          s * 0.14,
+          Paint()..color = const Color(0xFF0EA5E9),
+        );
+
+      case GameId.domino:
+        final t1 = RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(size.width * 0.36, size.height * 0.50),
+            width: 24,
+            height: 46,
+          ),
+          const Radius.circular(6),
+        );
+        final t2 = RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(size.width * 0.68, size.height * 0.60),
+            width: 22,
+            height: 40,
+          ),
+          const Radius.circular(6),
+        );
+        canvas.drawRRect(t1, Paint()..color = Colors.white);
+        canvas.drawRRect(
+          t1,
+          Paint()
+            ..color = const Color(0xFF7C3AED)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2,
+        );
+        canvas.drawLine(
+          Offset(size.width * 0.36 - 10, size.height * 0.50),
+          Offset(size.width * 0.36 + 10, size.height * 0.50),
+          Paint()
+            ..color = const Color(0xFFCBD5E1)
+            ..strokeWidth = 1.4,
+        );
+        canvas.drawCircle(
+          Offset(size.width * 0.36, size.height * 0.38),
+          3.2,
+          Paint()..color = const Color(0xFF1E293B),
+        );
+        canvas.drawCircle(
+          Offset(size.width * 0.30, size.height * 0.61),
+          2.8,
+          Paint()..color = const Color(0xFF1E293B),
+        );
+        canvas.drawCircle(
+          Offset(size.width * 0.42, size.height * 0.67),
+          2.8,
+          Paint()..color = const Color(0xFF1E293B),
+        );
+        canvas.drawRRect(t2, Paint()..color = const Color(0xFFF3E8FF));
+        canvas.drawCircle(
+          Offset(size.width * 0.68, size.height * 0.50),
+          3,
+          Paint()..color = const Color(0xFF7C3AED),
+        );
+
+      case GameId.dotsAndBoxes:
+        final step = size.width * 0.32;
+        final ox = size.width * 0.18;
+        final oy = size.height * 0.22;
+        canvas.drawRect(
+          Rect.fromLTWH(ox, oy, step, step),
+          Paint()..color = ArcadeColors.primaryBlue.withValues(alpha: 0.25),
+        );
+        final lineP = Paint()
+          ..color = ArcadeColors.primaryBlue
+          ..strokeWidth = 3
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(Offset(ox, oy), Offset(ox + step, oy), lineP);
+        canvas.drawLine(Offset(ox + step, oy), Offset(ox + step, oy + step), lineP);
+        canvas.drawLine(Offset(ox, oy + step), Offset(ox + step, oy + step), lineP);
+        canvas.drawLine(Offset(ox, oy), Offset(ox, oy + step), lineP);
+        canvas.drawLine(
+          Offset(ox + step, oy),
+          Offset(ox + step * 2, oy),
+          Paint()
+            ..color = ArcadeColors.coral
+            ..strokeWidth = 3
+            ..strokeCap = StrokeCap.round,
+        );
+        final dotP = Paint()..color = const Color(0xFF1E293B);
+        for (var r = 0; r < 3; r++) {
+          for (var c = 0; c < 3; c++) {
+            canvas.drawCircle(Offset(ox + c * step, oy + r * step), 3.6, dotP);
+          }
+        }
+
+      case GameId.memory:
+        final cw = size.width * 0.38;
+        final ch = size.height * 0.36;
+        final colors = [
+          const Color(0xFFDB2777),
+          ArcadeColors.primaryBlue,
+          ArcadeColors.primaryBlue,
+          const Color(0xFFDB2777),
+        ];
+        final coords = [
+          Offset(size.width * 0.08, size.height * 0.10),
+          Offset(size.width * 0.54, size.height * 0.10),
+          Offset(size.width * 0.08, size.height * 0.54),
+          Offset(size.width * 0.54, size.height * 0.54),
+        ];
+        for (var i = 0; i < 4; i++) {
+          final rect = Rect.fromLTWH(coords[i].dx, coords[i].dy, cw, ch);
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(rect, const Radius.circular(6)),
+            Paint()..color = colors[i].withValues(alpha: 0.22),
+          );
+          canvas.drawCircle(
+            rect.center,
+            cw * 0.24,
+            Paint()..color = colors[i],
+          );
+        }
     }
   }
 

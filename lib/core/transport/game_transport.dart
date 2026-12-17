@@ -80,6 +80,28 @@ class DiscoveredPeer {
   }
 }
 
+class IncomingPeerMessage {
+  final String peerId;
+  final String data;
+
+  const IncomingPeerMessage({
+    required this.peerId,
+    required this.data,
+  });
+}
+
+class PeerLinkEvent {
+  final String peerId;
+  final String? peerName;
+  final bool connected;
+
+  const PeerLinkEvent({
+    required this.peerId,
+    this.peerName,
+    required this.connected,
+  });
+}
+
 abstract class GameTransport {
   TransportKind get kind;
 
@@ -91,7 +113,13 @@ abstract class GameTransport {
 
   Stream<String> get incomingMessages;
 
+  Stream<IncomingPeerMessage> get incomingPeerMessages;
+
+  Stream<PeerLinkEvent> get peerEvents;
+
   Stream<String> get logStream;
+
+  int get connectedPeerCount;
 
   Future<bool> isAvailable();
 
@@ -107,6 +135,12 @@ abstract class GameTransport {
   Future<void> connect(DiscoveredPeer peer);
 
   Future<void> send(String encodedMessage);
+
+  Future<void> sendToPeer(String peerId, String encodedMessage);
+
+  Future<void> sendExceptPeer(String excludedPeerId, String encodedMessage);
+
+  Future<void> setAcceptingNewPeers(bool accepting);
 
   Future<void> disconnect();
 

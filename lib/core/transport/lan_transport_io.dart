@@ -19,7 +19,8 @@ Future<List<String>> detectLocalIpv4Addresses() async {
       return 4;
     }
 
-    interfaces.sort((a, b) => scoreInterface(a.name).compareTo(scoreInterface(b.name)));
+    interfaces
+        .sort((a, b) => scoreInterface(a.name).compareTo(scoreInterface(b.name)));
     final ips = <String>[];
     for (final iface in interfaces) {
       for (final addr in iface.addresses) {
@@ -36,7 +37,21 @@ Future<List<String>> detectLocalIpv4Addresses() async {
   }
 }
 
+class _LanClientPeer {
+  final String id;
+  final Socket socket;
+  final List<int> rxBuffer = <int>[];
+  StreamSubscription<List<int>>? subscription;
+
+  _LanClientPeer({
+    required this.id,
+    required this.socket,
+  });
+}
+
 class LanTransport implements GameTransport {
+  static const int maxClients = 3;
+
   final int tcpPort;
   final int udpDiscoveryPort;
   final bool enableUdpDiscovery;
@@ -49,20 +64,29 @@ class LanTransport implements GameTransport {
     this.bindIp,
   });
 
-  final _stateController = StreamController<TransportConnectionState>.broadcast();
+  final _stateController =
+      StreamController<TransportConnectionState>.broadcast();
   final _peersController = StreamController<List<DiscoveredPeer>>.broadcast();
   final _incomingController = StreamController<String>.broadcast();
+  final _incomingPeerController =
+      StreamController<IncomingPeerMessage>.broadcast();
+  final _peerEventController = StreamController<PeerLinkEvent>.broadcast();
   final _logController = StreamController<String>.broadcast();
 
   TransportConnectionState _state = TransportConnectionState.idle;
   ServerSocket? _serverSocket;
+  final Map<String, _LanClientPeer> _hostClients = <String, _LanClientPeer>{};
+  int _clientSeq = 0;
+  bool _acceptingNewPeers = true;
+
   Socket? _clientSocket;
-  StreamSubscription<List<int>>? _socketSub;
+  StreamSubscription<List<int>>? _clientSub;
+  final List<int> _clientRxBuffer = <int>[];
+
   RawDatagramSocket? _udpSocket;
   Timer? _beaconTimer;
   Timer? _pruneTimer;
   final Map<String, DiscoveredPeer> _peers = <String, DiscoveredPeer>{};
-  final List<int> _rxBuffer = <int>[];
   bool _disposed = false;
 
   int? get boundPort => _serverSocket?.port;
@@ -74,25 +98,44 @@ class LanTransport implements GameTransport {
   TransportConnectionState get currentState => _state;
 
   @override
-  Stream<TransportConnectionState> get connectionStateStream => _stateController.stream;
+  Stream<TransportConnectionState> get connectionStateStream =>
+      _stateController.stream;
 
   @override
-  Stream<List<DiscoveredPeer>> get discoveredPeersStream => _peersController.stream;
+  Stream<List<DiscoveredPeer>> get discoveredPeersStream =>
+      _peersController.stream;
 
   @override
   Stream<String> get incomingMessages => _incomingController.stream;
 
   @override
+  Stream<IncomingPeerMessage> get incomingPeerMessages =>
+      _incomingPeerController.stream;
+
+  @override
+  Stream<PeerLinkEvent> get peerEvents => _peerEventController.stream;
+
+  @override
   Stream<String> get logStream => _logController.stream;
 
+  @override
+  int get connectedPeerCount {
+    if (_serverSocket != null || _hostClients.isNotEmpty) {
+      return _hostClients.length;
+    }
+    return _clientSocket != null ? 1 : 0;
+  }
+
   void _setState(TransportConnectionState next) {
-    if (_disposed) return;
+    if (_disposed || _state == next) return;
     _state = next;
-    _stateController.add(next);
+    if (!_stateController.isClosed) {
+      _stateController.add(next);
+    }
   }
 
   void _log(String msg) {
-    if (_disposed) return;
+    if (_disposed || _logController.isClosed) return;
     _logController.add(msg);
   }
 
@@ -108,19 +151,29 @@ class LanTransport implements GameTransport {
     if (_disposed) return;
 
     try {
+      _acceptingNewPeers = true;
       final bindAddr =
           bindIp != null ? InternetAddress(bindIp!) : InternetAddress.anyIPv4;
       _serverSocket = await ServerSocket.bind(bindAddr, tcpPort, shared: true);
       final actualPort = _serverSocket!.port;
       _setState(TransportConnectionState.hosting);
-      _log('Servidor LAN ativo na porta TCP $actualPort.');
+      _log('Servidor LAN aberto na porta TCP $actualPort (até 4 jogadores).');
 
       _serverSocket!.listen(
         (Socket incoming) {
-          _log('Jogador conectado de ${incoming.remoteAddress.address}:${incoming.remotePort}.');
-          _stopBeacon();
-          _closeServerOnly();
-          _attachSocket(incoming);
+          if (_disposed ||
+              !_acceptingNewPeers ||
+              _hostClients.length >= maxClients) {
+            _log(
+                'Sala cheia ou fechada para novos jogadores — conexão recusada.');
+            try {
+              incoming.destroy();
+            } catch (_) {}
+            return;
+          }
+          _log(
+              'Jogador conectado de ${incoming.remoteAddress.address}:${incoming.remotePort}.');
+          _attachHostClient(incoming);
         },
         onError: (Object err) {
           _log('Erro no servidor LAN: $err');
@@ -156,21 +209,30 @@ class LanTransport implements GameTransport {
       udp.broadcastEnabled = true;
       _udpSocket = udp;
 
-      final beaconBytes = utf8.encode(jsonEncode(<String, dynamic>{
-        'app': 'retrolink_arcade',
-        'name': playerName,
-        'game': gameTitle,
-        'port': port,
-      }));
-
       Future<void> sendPulse() async {
-        if (_disposed || _udpSocket == null) return;
+        if (_disposed ||
+            _udpSocket == null ||
+            !_acceptingNewPeers ||
+            _hostClients.length >= maxClients) {
+          return;
+        }
+        final playerCount = 1 + _hostClients.length;
+        final beaconBytes = utf8.encode(jsonEncode(<String, dynamic>{
+          'app': 'retrolink_arcade',
+          'name': '$playerName ($playerCount/4)',
+          'game': gameTitle,
+          'port': port,
+          'players': playerCount,
+          'maxPlayers': maxClients + 1,
+        }));
+
         final targets = <InternetAddress>{InternetAddress('255.255.255.255')};
         final localIps = await detectLocalIpv4Addresses();
         for (final ip in localIps) {
           final parts = ip.split('.');
           if (parts.length == 4) {
-            targets.add(InternetAddress('${parts[0]}.${parts[1]}.${parts[2]}.255'));
+            targets
+                .add(InternetAddress('${parts[0]}.${parts[1]}.${parts[2]}.255'));
           }
         }
         for (final target in targets) {
@@ -253,12 +315,13 @@ class LanTransport implements GameTransport {
         }
       });
     } catch (e) {
-      _log('Descoberta automática UDP indisponível ($e). Use conexão por IP/Código.');
+      _log(
+          'Descoberta automática UDP indisponível ($e). Use conexão por IP/Código.');
     }
   }
 
   void _emitPeers() {
-    if (_disposed) return;
+    if (_disposed || _peersController.isClosed) return;
     final list = _peers.values.toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     _peersController.add(list);
@@ -301,7 +364,8 @@ class LanTransport implements GameTransport {
     if (_disposed) return;
     final targetPort = port ?? tcpPort;
     _setState(TransportConnectionState.connecting);
-    _log('Conectando em $host:$targetPort${peerName != null ? " ($peerName)" : ""}...');
+    _log(
+        'Conectando em $host:$targetPort${peerName != null ? " ($peerName)" : ""}...');
 
     try {
       final socket = await Socket.connect(
@@ -310,7 +374,7 @@ class LanTransport implements GameTransport {
         timeout: const Duration(seconds: 6),
       );
       _log('Conectado ao host $host:$targetPort.');
-      _attachSocket(socket);
+      _attachClientSocket(socket);
     } catch (e) {
       _log('Falha ao conectar em $host:$targetPort -> $e');
       _setState(TransportConnectionState.disconnected);
@@ -318,53 +382,192 @@ class LanTransport implements GameTransport {
     }
   }
 
-  void _attachSocket(Socket socket) {
+  void _attachHostClient(Socket incoming) {
+    try {
+      incoming.setOption(SocketOption.tcpNoDelay, true);
+    } catch (_) {}
+
+    final peerId = 'lan-${++_clientSeq}';
+    final client = _LanClientPeer(id: peerId, socket: incoming);
+    _hostClients[peerId] = client;
+
+    client.subscription = incoming.listen(
+      (List<int> chunk) {
+        _consumeChunk(
+          chunk: chunk,
+          buffer: client.rxBuffer,
+          onLine: (line) {
+            if (!_disposed) {
+              if (!_incomingController.isClosed) {
+                _incomingController.add(line);
+              }
+              if (!_incomingPeerController.isClosed) {
+                _incomingPeerController
+                    .add(IncomingPeerMessage(peerId: peerId, data: line));
+              }
+            }
+          },
+        );
+      },
+      onError: (Object err) {
+        _log('Erro no socket do jogador $peerId: $err');
+        _cleanupHostClient(peerId, emitEvent: true);
+      },
+      onDone: () {
+        _log('Jogador $peerId saiu da sala.');
+        _cleanupHostClient(peerId, emitEvent: true);
+      },
+      cancelOnError: true,
+    );
+
+    if (!_peerEventController.isClosed) {
+      _peerEventController.add(PeerLinkEvent(peerId: peerId, connected: true));
+    }
+    _setState(TransportConnectionState.connected);
+  }
+
+  void _attachClientSocket(Socket socket) {
     try {
       socket.setOption(SocketOption.tcpNoDelay, true);
     } catch (_) {}
 
     _clientSocket = socket;
-    _rxBuffer.clear();
-    _setState(TransportConnectionState.connected);
+    _clientRxBuffer.clear();
 
-    _socketSub = socket.listen(
+    _clientSub = socket.listen(
       (List<int> chunk) {
-        for (final byte in chunk) {
-          if (byte == 10) {
-            if (_rxBuffer.isNotEmpty) {
-              final line = utf8.decode(_rxBuffer, allowMalformed: true).trim();
-              _rxBuffer.clear();
-              if (line.isNotEmpty && !_disposed) {
+        _consumeChunk(
+          chunk: chunk,
+          buffer: _clientRxBuffer,
+          onLine: (line) {
+            if (!_disposed) {
+              if (!_incomingController.isClosed) {
                 _incomingController.add(line);
               }
+              if (!_incomingPeerController.isClosed) {
+                _incomingPeerController
+                    .add(IncomingPeerMessage(peerId: 'lan-host', data: line));
+              }
             }
-          } else if (byte != 13) {
-            _rxBuffer.add(byte);
-          }
-        }
+          },
+        );
       },
       onError: (Object err) {
         _log('Erro de socket LAN: $err');
-        _cleanupActiveSocket(emitDisconnected: true);
+        _cleanupClientSocket(emitDisconnected: true);
       },
       onDone: () {
-        _log('Conexão LAN encerrada pelo outro aparelho.');
-        _cleanupActiveSocket(emitDisconnected: true);
+        _log('Conexão LAN encerrada pelo anfitrião.');
+        _cleanupClientSocket(emitDisconnected: true);
       },
       cancelOnError: true,
     );
+
+    if (!_peerEventController.isClosed) {
+      _peerEventController
+          .add(const PeerLinkEvent(peerId: 'lan-host', connected: true));
+    }
+    _setState(TransportConnectionState.connected);
+  }
+
+  void _consumeChunk({
+    required List<int> chunk,
+    required List<int> buffer,
+    required void Function(String line) onLine,
+  }) {
+    for (final byte in chunk) {
+      if (byte == 10) {
+        if (buffer.isNotEmpty) {
+          final line = utf8.decode(buffer, allowMalformed: true).trim();
+          buffer.clear();
+          if (line.isNotEmpty) {
+            onLine(line);
+          }
+        }
+      } else if (byte != 13) {
+        buffer.add(byte);
+      }
+    }
   }
 
   @override
   Future<void> send(String encodedMessage) async {
+    final bytes = utf8.encode('$encodedMessage\n');
+    if (_hostClients.isNotEmpty) {
+      final targets = _hostClients.values.toList();
+      for (final client in targets) {
+        try {
+          client.socket.add(bytes);
+        } catch (e) {
+          _log('Erro ao enviar para ${client.id}: $e');
+          await _cleanupHostClient(client.id, emitEvent: true);
+        }
+      }
+      return;
+    }
+
     final socket = _clientSocket;
     if (socket == null) return;
     try {
-      socket.add(utf8.encode('$encodedMessage\n'));
+      socket.add(bytes);
     } catch (e) {
       _log('Erro ao enviar dados LAN: $e');
-      await _cleanupActiveSocket(emitDisconnected: true);
+      await _cleanupClientSocket(emitDisconnected: true);
     }
+  }
+
+  @override
+  Future<void> sendToPeer(String peerId, String encodedMessage) async {
+    final bytes = utf8.encode('$encodedMessage\n');
+    if (peerId == 'lan-host') {
+      final socket = _clientSocket;
+      if (socket == null) return;
+      try {
+        socket.add(bytes);
+      } catch (e) {
+        _log('Erro ao enviar para anfitrião: $e');
+        await _cleanupClientSocket(emitDisconnected: true);
+      }
+      return;
+    }
+
+    final client = _hostClients[peerId];
+    if (client == null) return;
+    try {
+      client.socket.add(bytes);
+    } catch (e) {
+      _log('Erro ao enviar para $peerId: $e');
+      await _cleanupHostClient(peerId, emitEvent: true);
+    }
+  }
+
+  @override
+  Future<void> sendExceptPeer(
+      String excludedPeerId, String encodedMessage) async {
+    final bytes = utf8.encode('$encodedMessage\n');
+    if (_hostClients.isNotEmpty) {
+      final targets = _hostClients.values
+          .where((c) => c.id != excludedPeerId)
+          .toList();
+      for (final client in targets) {
+        try {
+          client.socket.add(bytes);
+        } catch (e) {
+          _log('Erro ao encaminhar para ${client.id}: $e');
+          await _cleanupHostClient(client.id, emitEvent: true);
+        }
+      }
+      return;
+    }
+
+    if (_clientSocket != null && excludedPeerId != 'lan-host') {
+      await send(encodedMessage);
+    }
+  }
+
+  @override
+  Future<void> setAcceptingNewPeers(bool accepting) async {
+    _acceptingNewPeers = accepting;
   }
 
   Future<void> _closeServerOnly() async {
@@ -377,9 +580,44 @@ class LanTransport implements GameTransport {
     }
   }
 
-  Future<void> _cleanupActiveSocket({required bool emitDisconnected}) async {
-    await _socketSub?.cancel();
-    _socketSub = null;
+  Future<void> _cleanupHostClient(
+    String peerId, {
+    required bool emitEvent,
+  }) async {
+    final client = _hostClients.remove(peerId);
+    if (client == null) return;
+    await client.subscription?.cancel();
+    client.subscription = null;
+    try {
+      await client.socket.close();
+    } catch (_) {
+      client.socket.destroy();
+    }
+    client.rxBuffer.clear();
+
+    if (emitEvent && !_disposed && !_peerEventController.isClosed) {
+      _peerEventController
+          .add(PeerLinkEvent(peerId: peerId, connected: false));
+    }
+    if (!_disposed && _hostClients.isEmpty) {
+      if (_serverSocket != null) {
+        _setState(TransportConnectionState.hosting);
+      } else if (_state != TransportConnectionState.idle) {
+        _setState(TransportConnectionState.disconnected);
+      }
+    }
+  }
+
+  Future<void> _cleanupAllHostClients() async {
+    final ids = _hostClients.keys.toList();
+    for (final id in ids) {
+      await _cleanupHostClient(id, emitEvent: false);
+    }
+  }
+
+  Future<void> _cleanupClientSocket({required bool emitDisconnected}) async {
+    await _clientSub?.cancel();
+    _clientSub = null;
     final sock = _clientSocket;
     _clientSocket = null;
     if (sock != null) {
@@ -389,8 +627,12 @@ class LanTransport implements GameTransport {
         sock.destroy();
       }
     }
-    _rxBuffer.clear();
+    _clientRxBuffer.clear();
     if (emitDisconnected && !_disposed) {
+      if (!_peerEventController.isClosed) {
+        _peerEventController
+            .add(const PeerLinkEvent(peerId: 'lan-host', connected: false));
+      }
       _setState(TransportConnectionState.disconnected);
     }
   }
@@ -401,7 +643,8 @@ class LanTransport implements GameTransport {
     _pruneTimer = null;
     _stopBeacon();
     await _closeServerOnly();
-    await _cleanupActiveSocket(emitDisconnected: false);
+    await _cleanupAllHostClients();
+    await _cleanupClientSocket(emitDisconnected: false);
     if (!_disposed && _state != TransportConnectionState.idle) {
       _setState(TransportConnectionState.disconnected);
     }
@@ -414,6 +657,8 @@ class LanTransport implements GameTransport {
     await _stateController.close();
     await _peersController.close();
     await _incomingController.close();
+    await _incomingPeerController.close();
+    await _peerEventController.close();
     await _logController.close();
   }
 }

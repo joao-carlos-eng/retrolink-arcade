@@ -7,6 +7,7 @@ public class BluetoothTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHan
     private static let methodChannelName = "com.retrolink.arcade/bluetooth"
     private static let eventChannelName = "com.retrolink.arcade/bluetooth_events"
     private static let serviceType = "retrolink-arc"
+    private static let maxClients = 3
 
     private var eventSink: FlutterEventSink?
     private var localPeerID: MCPeerID
@@ -15,6 +16,8 @@ public class BluetoothTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHan
     private var browser: MCNearbyServiceBrowser?
     private var discoveredPeers: [String: MCPeerID] = [:]
     private var connectedPeerID: MCPeerID?
+    private var isHost: Bool = false
+    private var acceptingNewPeers: Bool = true
 
     override init() {
         self.localPeerID = MCPeerID(displayName: UIDevice.current.name)
@@ -78,6 +81,8 @@ public class BluetoothTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHan
         session?.delegate = nil
         session = nil
         connectedPeerID = nil
+        isHost = false
+        acceptingNewPeers = true
     }
 
     private func ensureSession() -> MCSession {
@@ -104,6 +109,8 @@ public class BluetoothTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHan
             result([])
         case "startHosting":
             resetSession()
+            isHost = true
+            acceptingNewPeers = true
             _ = ensureSession()
             let adv = MCNearbyServiceAdvertiser(peer: localPeerID, discoveryInfo: ["app": "retrolink"], serviceType: BluetoothTransportPlugin.serviceType)
             adv.delegate = self
@@ -132,6 +139,8 @@ public class BluetoothTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHan
                 result(FlutterError(code: "INVALID_PEER", message: "Dispositivo não encontrado.", details: nil))
                 return
             }
+            isHost = false
+            acceptingNewPeers = false
             let activeSession = ensureSession()
             let activeBrowser = browser ?? MCNearbyServiceBrowser(peer: localPeerID, serviceType: BluetoothTransportPlugin.serviceType)
             activeBrowser.invitePeer(targetPeer, to: activeSession, withContext: nil, timeout: 20)
@@ -146,12 +155,33 @@ public class BluetoothTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHan
                 result(FlutterError(code: "NOT_CONNECTED", message: "Nenhum aparelho conectado.", details: nil))
                 return
             }
+            var targetPeers = activeSession.connectedPeers
+            if let targetPeerId = args["peerId"] as? String, !targetPeerId.isEmpty {
+                targetPeers = targetPeers.filter { $0.displayName == targetPeerId }
+            } else if let excludePeerId = args["excludePeerId"] as? String, !excludePeerId.isEmpty {
+                targetPeers = targetPeers.filter { $0.displayName != excludePeerId }
+            }
+            if targetPeers.isEmpty {
+                result(true)
+                return
+            }
             do {
-                try activeSession.send(data, toPeers: activeSession.connectedPeers, with: .reliable)
+                try activeSession.send(data, toPeers: targetPeers, with: .reliable)
                 result(true)
             } catch {
                 result(FlutterError(code: "SEND_ERROR", message: error.localizedDescription, details: nil))
             }
+        case "setAcceptingNewPeers":
+            let args = call.arguments as? [String: Any]
+            acceptingNewPeers = (args?["accepting"] as? Bool) ?? true
+            if isHost {
+                if acceptingNewPeers && (session?.connectedPeers.count ?? 0) < BluetoothTransportPlugin.maxClients {
+                    advertiser?.startAdvertisingPeer()
+                } else {
+                    advertiser?.stopAdvertisingPeer()
+                }
+            }
+            result(true)
         case "disconnect":
             resetSession()
             emitState("disconnected")
@@ -167,15 +197,26 @@ extension BluetoothTransportPlugin: MCSessionDelegate {
         switch state {
         case .connected:
             connectedPeerID = peerID
-            advertiser?.stopAdvertisingPeer()
+            if !isHost || !acceptingNewPeers || session.connectedPeers.count >= BluetoothTransportPlugin.maxClients {
+                advertiser?.stopAdvertisingPeer()
+            }
             browser?.stopBrowsingForPeers()
+            emitEvent([
+                "event": "peer_connected",
+                "peerId": peerID.displayName,
+                "peerName": peerID.displayName
+            ])
             emitState("connected", peerName: peerID.displayName, peerId: peerID.displayName)
         case .connecting:
             emitState("connecting", peerName: peerID.displayName, peerId: peerID.displayName)
         case .notConnected:
-            if connectedPeerID == peerID || session.connectedPeers.isEmpty {
+            emitEvent([
+                "event": "peer_disconnected",
+                "peerId": peerID.displayName
+            ])
+            if session.connectedPeers.isEmpty {
                 connectedPeerID = nil
-                emitState("disconnected")
+                emitState(isHost ? "hosting" : "disconnected")
             }
         @unknown default:
             break
@@ -185,7 +226,7 @@ extension BluetoothTransportPlugin: MCSessionDelegate {
     public func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
         guard let raw = String(data: data, encoding: .utf8) else { return }
         for line in raw.components(separatedBy: .newlines) where !line.isEmpty {
-            emitEvent(["event": "message", "data": line])
+            emitEvent(["event": "message", "peerId": peerID.displayName, "data": line])
         }
     }
 
@@ -197,6 +238,10 @@ extension BluetoothTransportPlugin: MCSessionDelegate {
 extension BluetoothTransportPlugin: MCNearbyServiceAdvertiserDelegate {
     public func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer peerID: MCPeerID, withContext context: Data?, invitationHandler: @escaping (Bool, MCSession?) -> Void) {
         let activeSession = ensureSession()
+        if !acceptingNewPeers || activeSession.connectedPeers.count >= BluetoothTransportPlugin.maxClients {
+            invitationHandler(false, nil)
+            return
+        }
         invitationHandler(true, activeSession)
     }
 

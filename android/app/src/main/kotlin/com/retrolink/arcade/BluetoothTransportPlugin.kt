@@ -51,6 +51,7 @@ class BluetoothTransportPlugin(
         private const val REQUEST_PERMISSIONS_CODE = 1001
         private const val REQUEST_ENABLE_BT = 1002
         private const val REQUEST_DISCOVERABLE_BT = 1003
+        private const val MAX_CLIENTS = 3
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -73,7 +74,13 @@ class BluetoothTransportPlugin(
     private var insecureServerSocket: BluetoothServerSocket? = null
     private var secureServerSocket: BluetoothServerSocket? = null
     private var pendingClientSocket: BluetoothSocket? = null
-    private var activeSocket: BluetoothSocket? = null
+    private val activeSockets = ConcurrentHashMap<String, BluetoothSocket>()
+
+    @Volatile
+    private var isHostRole = false
+
+    @Volatile
+    private var acceptingNewPeers = true
 
     private val discoveredDevices = ConcurrentHashMap<String, BluetoothDevice>()
     private var discoveryReceiver: BroadcastReceiver? = null
@@ -121,11 +128,17 @@ class BluetoothTransportPlugin(
             }
             "send" -> {
                 val data = call.argument<String>("data")
+                val targetPeerId = call.argument<String>("peerId")
+                val excludePeerId = call.argument<String>("excludePeerId")
                 if (data == null) {
                     result.error("INVALID_ARGS", "Mensagem vazia.", null)
                 } else {
-                    handleSend(data, result)
+                    handleSend(data, targetPeerId, excludePeerId, result)
                 }
+            }
+            "setAcceptingNewPeers" -> {
+                acceptingNewPeers = call.argument<Boolean>("accepting") ?: true
+                result.success(true)
             }
             "disconnect" -> {
                 handleDisconnect()
@@ -380,6 +393,8 @@ class BluetoothTransportPlugin(
         val myGen = sessionGen.incrementAndGet()
         synchronized(stateLock) {
             closeAllSocketsLocked()
+            isHostRole = true
+            acceptingNewPeers = true
         }
 
         var openedInsecure: BluetoothServerSocket? = null
@@ -405,6 +420,7 @@ class BluetoothTransportPlugin(
         }
 
         if (openedInsecure == null && openedSecure == null) {
+            synchronized(stateLock) { isHostRole = false }
             val msg = "Não foi possível abrir a sala Bluetooth: ${lastException?.message ?: "erro desconhecido"}"
             emitError(msg)
             emitState("disconnected")
@@ -439,13 +455,11 @@ class BluetoothTransportPlugin(
             try {
                 while (myGen == sessionGen.get()) {
                     val accepted = serverSocket.accept() ?: continue
-                    if (onSocketEstablished(accepted, myGen)) {
-                        break
-                    }
+                    onSocketEstablished(accepted, myGen)
                 }
             } catch (e: IOException) {
                 val unexpected = synchronized(stateLock) {
-                    myGen == sessionGen.get() && activeSocket == null
+                    myGen == sessionGen.get() && activeSockets.isEmpty()
                 }
                 if (unexpected) {
                     val otherStillListening = synchronized(stateLock) {
@@ -620,6 +634,8 @@ class BluetoothTransportPlugin(
 
         val myGen = sessionGen.incrementAndGet()
         synchronized(stateLock) {
+            isHostRole = false
+            acceptingNewPeers = false
             closeAllSocketsLocked()
         }
         stopDiscoveryInternal()
@@ -704,89 +720,184 @@ class BluetoothTransportPlugin(
 
     @SuppressLint("MissingPermission")
     private fun onSocketEstablished(socket: BluetoothSocket, myGen: Int): Boolean {
+        val peerId = socket.remoteDevice.address
+        val peerName = safeDeviceName(socket.remoteDevice)
         synchronized(stateLock) {
-            if (myGen != sessionGen.get() || activeSocket != null) {
+            if (myGen != sessionGen.get()) {
                 runCatching { socket.close() }
                 return false
             }
-            pendingClientSocket = null
-            activeSocket = socket
-            runCatching { insecureServerSocket?.close() }
-            insecureServerSocket = null
-            runCatching { secureServerSocket?.close() }
-            secureServerSocket = null
+            if (isHostRole) {
+                if (!acceptingNewPeers || activeSockets.size >= MAX_CLIENTS) {
+                    runCatching { socket.close() }
+                    return false
+                }
+                activeSockets.remove(peerId)?.let { old ->
+                    runCatching { old.close() }
+                }
+            } else {
+                pendingClientSocket = null
+                activeSockets.values.forEach { old ->
+                    runCatching { old.close() }
+                }
+                activeSockets.clear()
+            }
+            activeSockets[peerId] = socket
         }
 
         stopDiscoveryInternal()
-
-        val peerName = safeDeviceName(socket.remoteDevice)
-        val peerId = socket.remoteDevice.address
-        startReaderThread(socket, myGen)
+        startReaderThread(peerId, socket, myGen)
+        emitEvent(
+            mapOf(
+                "event" to "peer_connected",
+                "peerId" to peerId,
+                "peerName" to peerName
+            )
+        )
         emitState("connected", peerName = peerName, peerId = peerId)
         return true
     }
 
-    private fun startReaderThread(socket: BluetoothSocket, myGen: Int) {
+    private fun startReaderThread(peerId: String, socket: BluetoothSocket, myGen: Int) {
         Thread({
             try {
                 val reader = BufferedReader(InputStreamReader(socket.inputStream, Charsets.UTF_8))
                 while (myGen == sessionGen.get()) {
                     val line = reader.readLine() ?: break
                     if (line.isNotEmpty()) {
-                        emitEvent(mapOf("event" to "message", "data" to line))
+                        emitEvent(
+                            mapOf(
+                                "event" to "message",
+                                "peerId" to peerId,
+                                "data" to line
+                            )
+                        )
                     }
                 }
             } catch (_: IOException) {
                 // Socket closed or remote side left cleanly.
             } finally {
-                val shouldEmitDisconnect = synchronized(stateLock) {
-                    val wasActive = activeSocket === socket
-                    if (wasActive) {
-                        activeSocket = null
+                var removedActive = false
+                var nowEmpty = false
+                var stillHosting = false
+                synchronized(stateLock) {
+                    if (activeSockets[peerId] === socket) {
+                        activeSockets.remove(peerId)
+                        removedActive = myGen == sessionGen.get()
                     }
                     runCatching { socket.close() }
-                    wasActive && myGen == sessionGen.get()
+                    nowEmpty = activeSockets.isEmpty()
+                    stillHosting = isHostRole &&
+                        (insecureServerSocket != null || secureServerSocket != null)
                 }
-                if (shouldEmitDisconnect) {
-                    emitState("disconnected")
+                if (removedActive) {
+                    emitEvent(
+                        mapOf(
+                            "event" to "peer_disconnected",
+                            "peerId" to peerId
+                        )
+                    )
+                    if (nowEmpty) {
+                        emitState(if (stillHosting) "hosting" else "disconnected")
+                    }
                 }
             }
-        }, "BT-Reader").apply {
+        }, "BT-Reader-$peerId").apply {
             isDaemon = true
             start()
         }
     }
 
-    private fun handleSend(data: String, result: MethodChannel.Result) {
-        val socket = synchronized(stateLock) { activeSocket }
-        if (socket == null || !socket.isConnected) {
-            result.error("NOT_CONNECTED", "Nenhum aparelho conectado.", null)
+    private fun handleSend(
+        data: String,
+        targetPeerId: String?,
+        excludePeerId: String?,
+        result: MethodChannel.Result
+    ) {
+        val targets = synchronized(stateLock) {
+            when {
+                !targetPeerId.isNullOrBlank() -> {
+                    val sock = activeSockets[targetPeerId]
+                    if (sock != null && sock.isConnected) {
+                        listOf(targetPeerId to sock)
+                    } else {
+                        emptyList()
+                    }
+                }
+                !excludePeerId.isNullOrBlank() -> {
+                    activeSockets.entries
+                        .filter { it.key != excludePeerId && it.value.isConnected }
+                        .map { it.key to it.value }
+                }
+                else -> {
+                    activeSockets.entries
+                        .filter { it.value.isConnected }
+                        .map { it.key to it.value }
+                }
+            }
+        }
+
+        if (targets.isEmpty()) {
+            val hasAnyConnected = synchronized(stateLock) { activeSockets.isNotEmpty() }
+            if (!excludePeerId.isNullOrBlank() && hasAnyConnected) {
+                result.success(true)
+            } else {
+                result.error("NOT_CONNECTED", "Nenhum aparelho conectado.", null)
+            }
             return
         }
+
         val genAtEnqueue = sessionGen.get()
         val payload = (data + "\n").toByteArray(Charsets.UTF_8)
         sendExecutor.execute {
-            try {
-                synchronized(socket) {
-                    socket.outputStream.write(payload)
-                    socket.outputStream.flush()
-                }
-                mainHandler.post { result.success(true) }
-            } catch (e: IOException) {
-                val wasCurrent = synchronized(stateLock) {
-                    val match = activeSocket === socket && genAtEnqueue == sessionGen.get()
-                    if (activeSocket === socket) {
-                        activeSocket = null
+            var anySuccess = false
+            var firstError: IOException? = null
+            for ((peerId, socket) in targets) {
+                try {
+                    synchronized(socket) {
+                        socket.outputStream.write(payload)
+                        socket.outputStream.flush()
                     }
-                    runCatching { socket.close() }
-                    match
-                }
-                mainHandler.post {
-                    if (wasCurrent) {
-                        emitError("Conexão Bluetooth perdida ao enviar dados: ${e.message ?: "desconectado"}")
-                        emitState("disconnected")
+                    anySuccess = true
+                } catch (e: IOException) {
+                    if (firstError == null) firstError = e
+                    var removed = false
+                    var nowEmpty = false
+                    var stillHosting = false
+                    synchronized(stateLock) {
+                        if (activeSockets[peerId] === socket) {
+                            activeSockets.remove(peerId)
+                            removed = genAtEnqueue == sessionGen.get()
+                        }
+                        runCatching { socket.close() }
+                        nowEmpty = activeSockets.isEmpty()
+                        stillHosting = isHostRole &&
+                            (insecureServerSocket != null || secureServerSocket != null)
                     }
-                    result.error("SEND_ERROR", e.message ?: "Erro ao enviar mensagem.", null)
+                    if (removed) {
+                        emitEvent(
+                            mapOf(
+                                "event" to "peer_disconnected",
+                                "peerId" to peerId
+                            )
+                        )
+                        if (nowEmpty) {
+                            emitError("Conexão Bluetooth perdida ao enviar dados: ${e.message ?: "desconectado"}")
+                            emitState(if (stillHosting) "hosting" else "disconnected")
+                        }
+                    }
+                }
+            }
+
+            mainHandler.post {
+                if (anySuccess) {
+                    result.success(true)
+                } else {
+                    result.error(
+                        "SEND_ERROR",
+                        firstError?.message ?: "Erro ao enviar mensagem.",
+                        null
+                    )
                 }
             }
         }
@@ -796,6 +907,8 @@ class BluetoothTransportPlugin(
         sessionGen.incrementAndGet()
         stopDiscoveryInternal()
         synchronized(stateLock) {
+            isHostRole = false
+            acceptingNewPeers = true
             closeAllSocketsLocked()
         }
         emitState("disconnected")
@@ -804,8 +917,10 @@ class BluetoothTransportPlugin(
     private fun closeAllSocketsLocked() {
         runCatching { pendingClientSocket?.close() }
         pendingClientSocket = null
-        runCatching { activeSocket?.close() }
-        activeSocket = null
+        activeSockets.values.forEach { sock ->
+            runCatching { sock.close() }
+        }
+        activeSockets.clear()
         runCatching { insecureServerSocket?.close() }
         insecureServerSocket = null
         runCatching { secureServerSocket?.close() }

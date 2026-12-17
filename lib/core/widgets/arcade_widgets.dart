@@ -322,6 +322,24 @@ class GameResultSummary {
   });
 }
 
+class PlayerScoreEntry {
+  final String name;
+  final int score;
+  final Color color;
+  final bool isActiveTurn;
+  final bool isLocal;
+  final String? tag;
+
+  const PlayerScoreEntry({
+    required this.name,
+    required this.score,
+    required this.color,
+    this.isActiveTurn = false,
+    this.isLocal = false,
+    this.tag,
+  });
+}
+
 class GameScaffold extends StatefulWidget {
   final SessionController session;
   final MatchConfig config;
@@ -332,6 +350,7 @@ class GameScaffold extends StatefulWidget {
   final int p2Score;
   final Color p1Color;
   final Color p2Color;
+  final List<PlayerScoreEntry>? playerScores;
   final Widget child;
   final GameResultSummary? result;
   final bool waitingRematch;
@@ -345,10 +364,11 @@ class GameScaffold extends StatefulWidget {
     required this.turnLabel,
     required this.turnColor,
     this.statusSubtext,
-    required this.p1Score,
-    required this.p2Score,
+    this.p1Score = 0,
+    this.p2Score = 0,
     this.p1Color = ArcadeColors.primaryBlue,
     this.p2Color = ArcadeColors.coral,
+    this.playerScores,
     required this.child,
     this.result,
     this.waitingRematch = false,
@@ -439,10 +459,12 @@ class _GameScaffoldState extends State<GameScaffold> {
     final ping = session.pingMs;
 
     final modeText = config.playMode.isMultiplayer
-        ? '${session.activeTransportKind?.label ?? "Conectado"} • ${config.localSide.shortLabel}'
+        ? '${session.activeTransportKind?.label ?? "Conectado"} • ${config.localSide.shortLabel}${config.playerCount > 2 ? ' (${config.playerCount}P)' : ''}'
         : (config.playMode == PlayMode.vsCpu
-            ? 'Contra o Robô (${config.difficulty.label})'
-            : '2 no mesmo celular');
+            ? (config.playerCount > 2
+                ? 'Você + ${config.playerCount - 1} Robôs (${config.difficulty.label})'
+                : 'Contra o Robô (${config.difficulty.label})')
+            : '${config.playerCount} no mesmo celular');
 
     return PopScope(
       canPop: false,
@@ -582,53 +604,132 @@ class _GameScaffoldState extends State<GameScaffold> {
                         ),
                         const SizedBox(height: 8),
                         // Scoreboard & Turn Strip
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _PlayerScoreChip(
-                                name: config.hostName,
-                                score: widget.p1Score,
-                                color: widget.p1Color,
-                                isLocal: config.localSide == PlayerSide.p1 &&
-                                    config.playMode.isMultiplayer,
+                        if (widget.playerScores != null &&
+                            widget.playerScores!.length > 2) ...[
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 6),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: widget.turnColor.withValues(
+                                  alpha: palette.isDark ? 0.22 : 0.12),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color:
+                                    widget.turnColor.withValues(alpha: 0.4),
                               ),
                             ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: widget.turnColor.withValues(
-                                      alpha: palette.isDark ? 0.22 : 0.12),
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color:
-                                        widget.turnColor.withValues(alpha: 0.4),
+                            child: Text(
+                              widget.turnLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTheme.caption(
+                                fontSize: 11,
+                                color: widget.turnColor,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _CompactMultiPlayerChip(
+                                  entry: widget.playerScores![0],
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: _CompactMultiPlayerChip(
+                                  entry: widget.playerScores![1],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _CompactMultiPlayerChip(
+                                  entry: widget.playerScores![2],
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: widget.playerScores!.length > 3
+                                    ? _CompactMultiPlayerChip(
+                                        entry: widget.playerScores![3],
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
+                            ],
+                          ),
+                        ] else
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _PlayerScoreChip(
+                                  name: widget.playerScores != null &&
+                                          widget.playerScores!.isNotEmpty
+                                      ? widget.playerScores![0].name
+                                      : config.hostName,
+                                  score: widget.playerScores != null &&
+                                          widget.playerScores!.isNotEmpty
+                                      ? widget.playerScores![0].score
+                                      : widget.p1Score,
+                                  color: widget.playerScores != null &&
+                                          widget.playerScores!.isNotEmpty
+                                      ? widget.playerScores![0].color
+                                      : widget.p1Color,
+                                  isLocal: config.localSide == PlayerSide.p1 &&
+                                      config.playMode.isMultiplayer,
+                                ),
+                              ),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 6),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: widget.turnColor.withValues(
+                                        alpha: palette.isDark ? 0.22 : 0.12),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: widget.turnColor
+                                          .withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    widget.turnLabel,
+                                    style: AppTheme.caption(
+                                      fontSize: 11,
+                                      color: widget.turnColor,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
-                                child: Text(
-                                  widget.turnLabel,
-                                  style: AppTheme.caption(
-                                    fontSize: 11,
-                                    color: widget.turnColor,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              ),
+                              Expanded(
+                                child: _PlayerScoreChip(
+                                  name: widget.playerScores != null &&
+                                          widget.playerScores!.length > 1
+                                      ? widget.playerScores![1].name
+                                      : config.guestName,
+                                  score: widget.playerScores != null &&
+                                          widget.playerScores!.length > 1
+                                      ? widget.playerScores![1].score
+                                      : widget.p2Score,
+                                  color: widget.playerScores != null &&
+                                          widget.playerScores!.length > 1
+                                      ? widget.playerScores![1].color
+                                      : widget.p2Color,
+                                  alignRight: true,
+                                  isLocal: config.localSide == PlayerSide.p2 &&
+                                      config.playMode.isMultiplayer,
                                 ),
                               ),
-                            ),
-                            Expanded(
-                              child: _PlayerScoreChip(
-                                name: config.guestName,
-                                score: widget.p2Score,
-                                color: widget.p2Color,
-                                alignRight: true,
-                                isLocal: config.localSide == PlayerSide.p2 &&
-                                    config.playMode.isMultiplayer,
-                              ),
-                            ),
-                          ],
-                        ),
+                            ],
+                          ),
                         if (widget.statusSubtext != null) ...[
                           const SizedBox(height: 6),
                           Text(
@@ -918,6 +1019,65 @@ class _PlayerScoreChip extends StatelessWidget {
               decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CompactMultiPlayerChip extends StatelessWidget {
+  final PlayerScoreEntry entry;
+
+  const _CompactMultiPlayerChip({required this.entry});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppTheme.paletteOf(context);
+    final label = entry.isLocal
+        ? '${entry.name} (Vc)'
+        : (entry.tag != null ? '${entry.name} • ${entry.tag}' : entry.name);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      decoration: BoxDecoration(
+        color: entry.isActiveTurn
+            ? entry.color.withValues(alpha: palette.isDark ? 0.22 : 0.10)
+            : palette.bgSubtle,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: entry.isActiveTurn ? entry.color : palette.border,
+          width: entry.isActiveTurn ? 1.8 : 1.0,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: entry.color,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTheme.label(
+                fontSize: 11.5,
+                color: palette.textPrimary,
+                fontWeight:
+                    entry.isActiveTurn ? FontWeight.w700 : FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '${entry.score}',
+            style: AppTheme.title(fontSize: 14, color: entry.color),
+          ),
         ],
       ),
     );

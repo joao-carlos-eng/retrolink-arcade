@@ -39,6 +39,7 @@ class _LobbyScreenState extends State<LobbyScreen>
   bool _isHostSubTab = true;
   bool _logsExpanded = false;
   bool _busy = false;
+  int _simPlayerCount = 4;
   String? _errorBanner;
   RemoteEmoteEvent? _visibleEmote;
   DateTime? _lastEmoteShown;
@@ -63,11 +64,17 @@ class _LobbyScreenState extends State<LobbyScreen>
     }
     _matchSub = widget.session.matchStartStream.listen((config) {
       if (!mounted) return;
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => buildGameScreen(widget.session, config),
-        ),
-      );
+      Navigator.of(context)
+          .push(
+            MaterialPageRoute<void>(
+              builder: (_) => buildGameScreen(widget.session, config),
+            ),
+          )
+          .then((_) {
+        if (mounted) {
+          widget.session.onReturnToLobby();
+        }
+      });
     });
   }
 
@@ -878,23 +885,50 @@ class _LobbyScreenState extends State<LobbyScreen>
                       fontSize: 15, color: palette.textPrimary),
                 ),
               ),
-              const StatusBadge(text: 'Local', color: ArcadeColors.amber),
+              const StatusBadge(text: '2–4P', color: ArcadeColors.amber),
             ],
           ),
           const SizedBox(height: 10),
           Text(
-            'Simula uma sala multiplayer completa em um único aparelho, com robô amigo, medição de ping, reações e todos os 5 jogos.',
+            'Simula uma sala multiplayer completa para 2 a 4 jogadores em um único aparelho, com robôs amigos, medição de ping, reações e todos os 9 jogos.',
             style: AppTheme.body(fontSize: 13, color: palette.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Jogadores na sala:',
+                style: AppTheme.label(
+                    fontSize: 12, color: palette.textSecondary),
+              ),
+              for (final count in const <int>[2, 3, 4])
+                ArcadeButton(
+                  label: '${count}P',
+                  color: ArcadeColors.amber,
+                  filled: _simPlayerCount == count,
+                  compact: true,
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() => _simPlayerCount = count),
+                ),
+            ],
           ),
           const SizedBox(height: 14),
           ArcadeButton(
-            label: 'Conectar Simulador',
+            label: 'Conectar Simulador ($_simPlayerCount P)',
             icon: Icons.bolt_rounded,
             color: ArcadeColors.amber,
             filled: true,
             onPressed: _busy
                 ? null
-                : () => _runGuarded(() => session.startSimulatedSession()),
+                : () => _runGuarded(
+                      () => session.startSimulatedSession(
+                        totalPlayers: _simPlayerCount,
+                      ),
+                    ),
           ),
         ],
       ),
@@ -906,12 +940,30 @@ class _LobbyScreenState extends State<LobbyScreen>
     AppPalette palette,
   ) {
     final isHost = session.localSide == PlayerSide.p1;
-    final p1Name =
-        isHost ? session.playerName : (session.remotePlayerName ?? 'Host');
-    final p2Name =
-        isHost ? (session.remotePlayerName ?? 'Jogador 2') : session.playerName;
-    final p1Ready = isHost ? session.localReady : session.remoteReady;
-    final p2Ready = isHost ? session.remoteReady : session.localReady;
+    final players = session.roomPlayers.isNotEmpty
+        ? session.roomPlayers
+        : <RoomPlayer>[
+            RoomPlayer(
+              side: PlayerSide.p1,
+              peerId: 'host',
+              name: isHost
+                  ? session.playerName
+                  : (session.remotePlayerName ?? 'Host'),
+              ready: isHost ? session.localReady : session.remoteReady,
+            ),
+            RoomPlayer(
+              side: PlayerSide.p2,
+              peerId: 'p2',
+              name: isHost
+                  ? (session.remotePlayerName ?? 'Jogador 2')
+                  : session.playerName,
+              ready: isHost ? session.remoteReady : session.localReady,
+            ),
+          ];
+
+    final needs4POnly = players.length > 2;
+    final ip = session.activeHostIp;
+    final code = session.roomCode;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -928,7 +980,7 @@ class _LobbyScreenState extends State<LobbyScreen>
                   Flexible(
                     child: StatusBadge(
                       text:
-                          'Sala Conectada (${session.activeTransportKind?.label ?? "P2P"})',
+                          'Sala (${players.length}/4 • ${session.activeTransportKind?.label ?? "P2P"})',
                       color: ArcadeColors.emerald,
                       icon: Icons.check_circle_rounded,
                     ),
@@ -946,24 +998,95 @@ class _LobbyScreenState extends State<LobbyScreen>
               Row(
                 children: [
                   Expanded(
-                    child: _ReadyPlayerCard(
-                      side: 'Anfitrião (P1)',
-                      name: p1Name,
-                      ready: p1Ready,
-                      color: ArcadeColors.primaryBlue,
-                    ),
+                    child: _buildReadyCard(players[0], session),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Expanded(
-                    child: _ReadyPlayerCard(
-                      side: 'Convidado (P2)',
-                      name: p2Name,
-                      ready: p2Ready,
-                      color: ArcadeColors.coral,
-                    ),
+                    child: players.length > 1
+                        ? _buildReadyCard(players[1], session)
+                        : const SizedBox.shrink(),
                   ),
                 ],
               ),
+              if (players.length > 2) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildReadyCard(players[2], session),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: players.length > 3
+                          ? _buildReadyCard(players[3], session)
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
+              ],
+              if (isHost && !session.isSimulatedPeer && players.length < 4) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: ArcadeColors.primaryBlue.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: ArcadeColors.primaryBlue.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Convidar mais amigos (até 4 celulares • ${players.length}/4 na sala)',
+                        style: AppTheme.label(
+                          fontSize: 12,
+                          color: ArcadeColors.primaryBlue,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      if (session.activeTransportKind == TransportKind.lan &&
+                          ip != null)
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            StatusBadge(
+                              text: 'IP: $ip:${session.activeHostPort}',
+                              color: ArcadeColors.primaryBlue,
+                            ),
+                            if (code != null)
+                              ArcadeButton(
+                                label: 'Copiar $code',
+                                icon: Icons.copy_rounded,
+                                color: ArcadeColors.amber,
+                                compact: true,
+                                onPressed: () => _copyText(code, 'Código'),
+                              ),
+                          ],
+                        )
+                      else if (session.activeTransportKind ==
+                          TransportKind.bluetooth)
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            ArcadeButton(
+                              label: 'Tornar visível (5 min)',
+                              icon: Icons.visibility_rounded,
+                              color: ArcadeColors.primaryBlue,
+                              compact: true,
+                              onPressed: () =>
+                                  session.requestBluetoothDiscoverable(),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ],
               if (_visibleEmote != null) ...[
                 const SizedBox(height: 10),
                 Container(
@@ -991,18 +1114,27 @@ class _LobbyScreenState extends State<LobbyScreen>
                 style: AppTheme.label(
                     fontSize: 13, color: palette.textSecondary),
               ),
+              if (needs4POnly) ...[
+                const SizedBox(height: 3),
+                Text(
+                  'Com ${players.length} jogadores, escolha Ludo, Dominó, Pontos e Caixas ou Memória.',
+                  style: AppTheme.caption(
+                      fontSize: 11.5, color: ArcadeColors.emerald),
+                ),
+              ],
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: GameId.values.map((g) {
                   final selected = session.selectedGame == g;
+                  final allowed = players.length <= g.maxPlayers;
                   return ArcadeButton(
-                    label: g.title,
+                    label: '${g.title} (${g.playersBadge})',
                     color: g.accentColor,
                     filled: selected,
                     compact: true,
-                    onPressed: isHost
+                    onPressed: (isHost && allowed)
                         ? () => session.setSelectedGame(g, broadcast: true)
                         : null,
                   );
@@ -1064,6 +1196,19 @@ class _LobbyScreenState extends State<LobbyScreen>
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildReadyCard(RoomPlayer player, SessionController session) {
+    final isMe = player.side == session.localSide;
+    final sideLabel = player.side == PlayerSide.p1
+        ? 'Anfitrião (${player.side.shortLabel})'
+        : 'Jogador (${player.side.shortLabel})';
+    return _ReadyPlayerCard(
+      side: sideLabel,
+      name: isMe ? '${player.name} (Você)' : player.name,
+      ready: player.ready,
+      color: player.side.color,
     );
   }
 }

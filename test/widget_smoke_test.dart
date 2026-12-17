@@ -20,7 +20,8 @@ void main() {
     });
   }
 
-  testWidgets('Home Hub renders clean Light Mode and toggles Dark Mode without overflow',
+  testWidgets(
+      'Home Hub renders clean Light Mode, 9 games, 2-4P selector, and toggles Dark Mode without overflow',
       (WidgetTester tester) async {
     configurePhoneViewport(tester);
     final session = SessionController();
@@ -34,11 +35,27 @@ void main() {
     expect(find.text('Via Bluetooth'), findsOneWidget);
     expect(find.text('Via Wi-Fi / Roteador'), findsOneWidget);
     expect(find.text('Contra o Robô'), findsOneWidget);
-    expect(find.text('2 no Mesmo Celular'), findsOneWidget);
+    expect(find.text('Mesmo Celular'), findsOneWidget);
+    expect(find.text('Todos (9)'), findsOneWidget);
+    expect(find.text('Até 4P (4)'), findsOneWidget);
+    expect(find.text('2P (5)'), findsOneWidget);
 
     for (final game in GameId.values) {
       expect(find.text(game.title), findsOneWidget);
     }
+
+    // Filter to 4-player games only and toggle player count
+    await tester.tap(find.text('Até 4P (4)'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Ludo'), findsOneWidget);
+    expect(find.text('Dominó'), findsOneWidget);
+    expect(find.text('Pontos e Caixas'), findsOneWidget);
+    expect(find.text('Memória'), findsOneWidget);
+    expect(find.text('Pong'), findsNothing);
+
+    await tester.tap(find.text('3P'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(session.localPlayerCount, 3);
 
     // Toggle dark mode cleanly
     await tester.tap(find.byTooltip('Modo escuro'));
@@ -48,7 +65,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Lobby Simulator connects, toggles ready, and prepares match cleanly',
+  testWidgets(
+      'Lobby 4P Simulator connects 4 seats, toggles ready, and prepares match cleanly',
       (WidgetTester tester) async {
     configurePhoneViewport(tester);
     final session = SessionController();
@@ -69,14 +87,21 @@ void main() {
     await tester.tap(find.text('Simulador'));
     await tester.pump(const Duration(milliseconds: 100));
 
-    await tester.tap(find.text('Conectar Simulador'));
+    await tester.tap(find.text('Conectar Simulador (4 P)'));
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(session.isConnected, isTrue);
+    expect(session.roomPlayers.length, 4);
+    expect(find.text('Sala (4/4 • Simulador)'), findsOneWidget);
+    expect(find.text('Robô Bia'), findsOneWidget);
+    expect(find.text('Robô Léo'), findsOneWidget);
+    expect(find.text('Robô Mel'), findsOneWidget);
     expect(find.text('Estou Pronto'), findsOneWidget);
     expect(find.text('Começar Jogo'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Estou Pronto'));
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.text('Estou Pronto'));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Pronto ✓'), findsOneWidget);
@@ -84,7 +109,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('All 5 classic games render and interact cleanly at 390x844',
+  testWidgets('All 9 classic games render and interact cleanly at 390x844',
       (WidgetTester tester) async {
     configurePhoneViewport(tester);
     final session = SessionController();
@@ -144,6 +169,66 @@ void main() {
     ));
     await tester.pump(const Duration(milliseconds: 120));
     expect(find.text('Pong'), findsOneWidget);
+
+    // 6. Ludo (4P)
+    await tester.pumpWidget(MaterialApp(
+      home: buildGameScreen(
+        session,
+        session.buildLocalMatchConfig(
+          GameId.ludo,
+          PlayMode.local2P,
+          playerCount: 4,
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Ludo'), findsOneWidget);
+    expect(find.text('Rolar Dado'), findsOneWidget);
+
+    // 7. Dominó (4P)
+    await tester.pumpWidget(MaterialApp(
+      home: buildGameScreen(
+        session,
+        session.buildLocalMatchConfig(
+          GameId.domino,
+          PlayMode.local2P,
+          playerCount: 4,
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Dominó'), findsOneWidget);
+    await tester.tap(find.text('Mostrar minhas pedras'));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // 8. Pontos e Caixas (4P)
+    await tester.pumpWidget(MaterialApp(
+      home: buildGameScreen(
+        session,
+        session.buildLocalMatchConfig(
+          GameId.dotsAndBoxes,
+          PlayMode.local2P,
+          playerCount: 4,
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Pontos e Caixas'), findsOneWidget);
+
+    // 9. Memória (4P)
+    await tester.pumpWidget(MaterialApp(
+      home: buildGameScreen(
+        session,
+        session.buildLocalMatchConfig(
+          GameId.memory,
+          PlayMode.local2P,
+          playerCount: 4,
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Memória'), findsOneWidget);
+
     expect(tester.takeException(), isNull);
   });
 }

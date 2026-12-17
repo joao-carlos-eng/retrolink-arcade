@@ -314,4 +314,163 @@ void main() {
       expect(session.lastTransportError, isNull);
     });
   });
+
+  group('4-player Star-Topology LAN & SessionController Hub', () {
+    test('LanTransport hosts 3 simultaneous TCP clients with broadcast and targeted send', () async {
+      final host = LanTransport(
+        tcpPort: 0,
+        enableUdpDiscovery: false,
+        bindIp: '127.0.0.1',
+      );
+      final clients = List<LanTransport>.generate(
+        3,
+        (_) => LanTransport(tcpPort: 0, enableUdpDiscovery: false),
+      );
+      addTearDown(() async {
+        for (final c in clients) {
+          await c.dispose();
+        }
+        await host.dispose();
+      });
+
+      final hostInbox = <IncomingPeerMessage>[];
+      final clientInboxes = List<List<String>>.generate(3, (_) => <String>[]);
+      final subHost = host.incomingPeerMessages.listen(hostInbox.add);
+      final subClients = <dynamic>[
+        for (var i = 0; i < 3; i++)
+          clients[i].incomingMessages.listen(clientInboxes[i].add),
+      ];
+      addTearDown(() async {
+        await subHost.cancel();
+        for (final s in subClients) {
+          await s.cancel();
+        }
+      });
+
+      await host.startHosting(playerName: 'Host', gameTitle: 'Ludo');
+      final port = host.boundPort!;
+      for (final c in clients) {
+        await c.connectByAddress('127.0.0.1', port: port);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(host.connectedPeerCount, 3);
+
+      // Broadcast reaches all 3 clients
+      await host.send('broadcast_ping');
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      for (var i = 0; i < 3; i++) {
+        expect(clientInboxes[i], contains('broadcast_ping'));
+      }
+
+      // Each client sends a unique tag so we know its assigned host peerId
+      for (var i = 0; i < 3; i++) {
+        await clients[i].send('from_c$i');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(hostInbox.length, 3);
+
+      final c1Msg = hostInbox.firstWhere((m) => m.data == 'from_c1');
+      await host.sendExceptPeer(c1Msg.peerId, 'relay_except_c1');
+      await host.sendToPeer(c1Msg.peerId, 'only_c1');
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      expect(clientInboxes[0], contains('relay_except_c1'));
+      expect(clientInboxes[2], contains('relay_except_c1'));
+      expect(clientInboxes[1], isNot(contains('relay_except_c1')));
+      expect(clientInboxes[1], contains('only_c1'));
+
+      // Disconnecting one guest keeps remaining 2 active
+      await clients[2].disconnect();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(host.connectedPeerCount, 2);
+      expect(host.currentState, TransportConnectionState.connected);
+    });
+
+    test('SessionController synchronizes 4 players, roomState, startMatch, and relays moves via star hub', () async {
+      final hub = LoopbackTransport.createHub(
+        guestCount: 3,
+        latency: Duration.zero,
+      );
+      final host = SessionController()..setPlayerName('Ana');
+      final guests = List<SessionController>.generate(
+        3,
+        (i) => SessionController()..setPlayerName('Jog${i + 2}'),
+      );
+      addTearDown(() async {
+        await host.closeTransport(notify: false);
+        for (final g in guests) {
+          await g.closeTransport(notify: false);
+          g.dispose();
+        }
+        host.dispose();
+      });
+
+      await host.attachTransport(hub.host, role: PlayMode.multiplayerHost);
+      for (var i = 0; i < 3; i++) {
+        await guests[i].attachTransport(
+          hub.guests[i],
+          role: PlayMode.multiplayerClient,
+        );
+      }
+
+      for (final g in hub.guests) {
+        g.connectImmediate();
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(host.roomPlayers.length, 4);
+      expect(host.selectedGame, GameId.ludo); // Auto-switched to 4P game!
+      expect(guests[0].localSide, PlayerSide.p2);
+      expect(guests[1].localSide, PlayerSide.p3);
+      expect(guests[2].localSide, PlayerSide.p4);
+
+      host.setSelectedGame(GameId.domino, broadcast: true);
+      for (final g in guests) {
+        g.toggleReady();
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+
+      for (final g in guests) {
+        expect(g.selectedGame, GameId.domino);
+        expect(g.roomPlayers.length, 4);
+      }
+      expect(host.roomPlayers.where((p) => p.ready).length, 3);
+
+      final matchFutures = guests.map((g) => g.matchStartStream.first).toList();
+      final hostCfg = await host.startMultiplayerMatch();
+      final guestCfgs = await Future.wait(matchFutures);
+
+      expect(hostCfg.playerCount, 4);
+      for (var i = 0; i < 3; i++) {
+        expect(guestCfgs[i].gameId, GameId.domino);
+        expect(guestCfgs[i].playerCount, 4);
+        expect(guestCfgs[i].seed, hostCfg.seed);
+      }
+
+      // Move sent by P3 (guests[1]) relays to Host, P2, and P4 cleanly
+      final hostMoves = <ProtocolMessage>[];
+      final p2Moves = <ProtocolMessage>[];
+      final p4Moves = <ProtocolMessage>[];
+      final s1 = host.messageStream.listen(hostMoves.add);
+      final s2 = guests[0].messageStream.listen(p2Moves.add);
+      final s3 = guests[2].messageStream.listen(p4Moves.add);
+      addTearDown(() async {
+        await s1.cancel();
+        await s2.cancel();
+        await s3.cancel();
+      });
+
+      await guests[1].sendMessage(
+        MessageType.move,
+        payload: const <String, dynamic>{'action': 'play', 'tileId': '6_6'},
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      expect(hostMoves.length, 1);
+      expect(p2Moves.length, 1);
+      expect(p4Moves.length, 1);
+      expect(p4Moves.first.payload['tileId'], '6_6');
+    });
+  });
 }
