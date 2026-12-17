@@ -34,7 +34,7 @@ class LobbyScreen extends StatefulWidget {
 }
 
 class _LobbyScreenState extends State<LobbyScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late LobbyTab _tab;
   bool _isHostSubTab = true;
   bool _logsExpanded = false;
@@ -50,6 +50,7 @@ class _LobbyScreenState extends State<LobbyScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _tab = widget.initialTab;
     _radarAnim = AnimationController(
       vsync: this,
@@ -57,6 +58,9 @@ class _LobbyScreenState extends State<LobbyScreen>
     )..repeat();
     widget.session.addListener(_onSessionChanged);
     widget.session.refreshEnvironmentStatus();
+    if (_tab == LobbyTab.bluetooth && !_isHostSubTab) {
+      widget.session.loadBluetoothBondedDevices();
+    }
     _matchSub = widget.session.matchStartStream.listen((config) {
       if (!mounted) return;
       Navigator.of(context).push(
@@ -68,7 +72,15 @@ class _LobbyScreenState extends State<LobbyScreen>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      widget.session.refreshEnvironmentStatus();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _radarAnim.dispose();
     _manualAddressCtrl.dispose();
     _matchSub?.cancel();
@@ -87,6 +99,7 @@ class _LobbyScreenState extends State<LobbyScreen>
   }
 
   Future<void> _runGuarded(Future<void> Function() action) async {
+    widget.session.clearError();
     setState(() {
       _busy = true;
       _errorBanner = null;
@@ -95,7 +108,8 @@ class _LobbyScreenState extends State<LobbyScreen>
       await action();
     } catch (e) {
       if (mounted) {
-        setState(() => _errorBanner = e.toString());
+        final msg = e is StateError ? e.message : e.toString();
+        setState(() => _errorBanner = msg);
       }
     } finally {
       if (mounted) {
@@ -556,6 +570,8 @@ class _LobbyScreenState extends State<LobbyScreen>
     );
   }
 
+  bool _lastBluetoothClientVisible = false;
+
   Widget _buildBluetoothLobby(SessionController session, AppPalette palette) {
     final isHosting =
         session.connectionState == TransportConnectionState.hosting &&
@@ -563,16 +579,79 @@ class _LobbyScreenState extends State<LobbyScreen>
     final isDiscovering =
         session.connectionState == TransportConnectionState.discovering &&
             session.activeTransportKind == TransportKind.bluetooth;
+    final isConnecting =
+        session.connectionState == TransportConnectionState.connecting &&
+            session.activeTransportKind == TransportKind.bluetooth;
+
+    if (_isHostSubTab) {
+      _lastBluetoothClientVisible = false;
+    } else if (!_lastBluetoothClientVisible) {
+      _lastBluetoothClientVisible = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          session.loadBluetoothBondedDevices();
+        }
+      });
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildHostClientSwitch(),
         const SizedBox(height: 12),
+        if (session.lastTransportError != null) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: ArcadeColors.red.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: ArcadeColors.red.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.error_outline_rounded,
+                    color: ArcadeColors.red,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    session.lastTransportError!,
+                    style: AppTheme.body(
+                      fontSize: 12.5,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  tooltip: 'Fechar aviso',
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: palette.textSecondary,
+                  ),
+                  onPressed: () => session.clearError(),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         ArcadePanel(
-          borderColor:
-              (isHosting || isDiscovering) ? ArcadeColors.primaryBlue : null,
-          glow: isHosting || isDiscovering,
+          borderColor: (isHosting || isDiscovering || isConnecting)
+              ? ArcadeColors.primaryBlue
+              : null,
+          glow: isHosting || isDiscovering || isConnecting,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -610,11 +689,45 @@ class _LobbyScreenState extends State<LobbyScreen>
               const SizedBox(height: 8),
               Text(
                 session.bluetoothAvailable
-                    ? 'Jogue sem internet e sem roteador! Um aparelho cria a sala e fica visível; o outro procura e conecta.'
+                    ? 'Jogue sem internet e sem roteador entre dois celulares Android! (Para conectar Android com iPhone, use a aba Wi-Fi / Roteador.) Um aparelho cria a sala e o outro procura e conecta.'
                     : 'Bluetooth nativo não está disponível neste navegador. Para jogar via Bluetooth, instale o APK no celular Android.',
                 style:
                     AppTheme.body(fontSize: 13, color: palette.textSecondary),
               ),
+              if (session.bluetoothAvailable &&
+                  session.bluetoothLocalName != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: ArcadeColors.primaryBlue.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: ArcadeColors.primaryBlue.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.smartphone_rounded,
+                        size: 16,
+                        color: ArcadeColors.primaryBlue,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Nome deste aparelho no Bluetooth: ${session.bluetoothLocalName}',
+                          style: AppTheme.label(
+                            fontSize: 12,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
               if (_isHostSubTab) ...[
                 Wrap(
@@ -628,17 +741,34 @@ class _LobbyScreenState extends State<LobbyScreen>
                       icon: Icons.bluetooth_connected_rounded,
                       color: ArcadeColors.primaryBlue,
                       filled: !isHosting,
-                      onPressed: _busy
+                      onPressed: (_busy || isConnecting)
                           ? null
                           : () =>
                               _runGuarded(() => session.startBluetoothHost()),
                     ),
-                    if (isHosting)
+                    if (isHosting) ...[
+                      ArcadeButton(
+                        label: 'Tornar visível (5 min)',
+                        icon: Icons.visibility_rounded,
+                        color: ArcadeColors.primaryBlue,
+                        compact: true,
+                        onPressed: () =>
+                            session.requestBluetoothDiscoverable(),
+                      ),
                       ArcadeButton(
                         label: 'Cancelar',
                         icon: Icons.close_rounded,
                         color: ArcadeColors.red,
                         onPressed: () => session.closeTransport(),
+                      ),
+                    ],
+                    if (session.bluetoothAvailable)
+                      ArcadeButton(
+                        label: 'Configurações Bluetooth',
+                        icon: Icons.settings_bluetooth_rounded,
+                        color: ArcadeColors.primaryBlue,
+                        compact: true,
+                        onPressed: () => session.openBluetoothSettings(),
                       ),
                   ],
                 ),
@@ -651,20 +781,56 @@ class _LobbyScreenState extends State<LobbyScreen>
                   ),
                 ],
               ] else ...[
-                ArcadeButton(
-                  label: isDiscovering
-                      ? 'Procurando aparelhos...'
-                      : 'Procurar Aparelhos',
-                  icon: Icons.bluetooth_searching_rounded,
-                  color: ArcadeColors.primaryBlue,
-                  filled: !isDiscovering,
-                  onPressed: _busy
-                      ? null
-                      : () => _runGuarded(
-                          () => session.startBluetoothDiscovery()),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ArcadeButton(
+                      label: isDiscovering
+                          ? 'Procurando aparelhos...'
+                          : 'Procurar Aparelhos',
+                      icon: Icons.bluetooth_searching_rounded,
+                      color: ArcadeColors.primaryBlue,
+                      filled: !isDiscovering,
+                      onPressed: (_busy || isConnecting)
+                          ? null
+                          : () => _runGuarded(
+                              () => session.startBluetoothDiscovery()),
+                    ),
+                    if (isDiscovering)
+                      ArcadeButton(
+                        label: 'Parar busca',
+                        icon: Icons.stop_rounded,
+                        color: ArcadeColors.amber,
+                        compact: true,
+                        onPressed: () => session.stopDiscovery(),
+                      ),
+                    if (session.bluetoothAvailable)
+                      ArcadeButton(
+                        label: 'Configurações Bluetooth',
+                        icon: Icons.settings_bluetooth_rounded,
+                        color: ArcadeColors.primaryBlue,
+                        compact: true,
+                        onPressed: () => session.openBluetoothSettings(),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 12),
-                if (isDiscovering)
+                if (isConnecting) ...[
+                  _RadarPulseBar(
+                    animation: _radarAnim,
+                    label: 'Conectando via Bluetooth...',
+                    color: ArcadeColors.primaryBlue,
+                  ),
+                  const SizedBox(height: 10),
+                  ArcadeButton(
+                    label: 'Cancelar Conexão',
+                    icon: Icons.close_rounded,
+                    color: ArcadeColors.red,
+                    onPressed: () => session.closeTransport(),
+                  ),
+                  const SizedBox(height: 10),
+                ] else if (isDiscovering)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: _RadarPulseBar(
@@ -676,7 +842,7 @@ class _LobbyScreenState extends State<LobbyScreen>
                 _PeerList(
                   peers: session.discoveredPeers,
                   emptyText:
-                      'Toque em "Procurar Aparelhos" para listar celulares pareados e próximos.',
+                      'Toque em "Procurar Aparelhos" para listar celulares pareados e próximos. Se preferir, toque em "Configurações Bluetooth".',
                   onConnect: (peer) =>
                       _runGuarded(() => session.connectPeer(peer)),
                 ),

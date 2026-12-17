@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:retrolink_arcade/core/audio/chiptune_synth.dart';
 import 'package:retrolink_arcade/core/audio/retro_sfx.dart';
 import 'package:retrolink_arcade/core/session/session_controller.dart';
+import 'package:retrolink_arcade/core/transport/bluetooth_transport.dart';
 import 'package:retrolink_arcade/core/transport/game_transport.dart';
 import 'package:retrolink_arcade/core/transport/lan_transport.dart';
 import 'package:retrolink_arcade/core/transport/loopback_transport.dart';
@@ -168,6 +170,148 @@ void main() {
       expect(guestConfig.gameId, GameId.connect4);
       expect(guestConfig.seed, hostConfig.seed);
       expect(guestConfig.localSide, PlayerSide.p2);
+    });
+  });
+
+  group('BluetoothTransport & SessionController Bluetooth P2P', () {
+    const btMethodChannel = MethodChannel('com.retrolink.arcade/bluetooth');
+    const btEventChannel =
+        MethodChannel('com.retrolink.arcade/bluetooth_events');
+
+    test(
+        'refreshEnvironmentStatus and idle dispose never invoke disconnect, and local name is populated',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <String>[];
+
+      messenger.setMockMethodCallHandler(btMethodChannel, (call) async {
+        calls.add(call.method);
+        switch (call.method) {
+          case 'isAvailable':
+            return true;
+          case 'isEnabled':
+            return true;
+          case 'getLocalName':
+            return 'Galaxy A54';
+          default:
+            return true;
+        }
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(btMethodChannel, null));
+
+      final session = SessionController();
+      addTearDown(session.dispose);
+
+      await session.refreshEnvironmentStatus();
+
+      expect(session.bluetoothAvailable, isTrue);
+      expect(session.bluetoothEnabled, isTrue);
+      expect(session.bluetoothLocalName, 'Galaxy A54');
+      expect(calls, containsAll(<String>['isAvailable', 'isEnabled', 'getLocalName']));
+      expect(calls, isNot(contains('disconnect')));
+
+      final idleBt = BluetoothTransport();
+      await idleBt.dispose();
+      expect(calls, isNot(contains('disconnect')));
+    });
+
+    test(
+        'startBluetoothDiscovery loads bonded devices, sorts peers, and routes native errors to lastTransportError',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <String>[];
+
+      messenger.setMockMethodCallHandler(btEventChannel, (call) async => null);
+      messenger.setMockMethodCallHandler(btMethodChannel, (call) async {
+        calls.add(call.method);
+        switch (call.method) {
+          case 'isAvailable':
+          case 'requestPermissions':
+          case 'isEnabled':
+          case 'startDiscovery':
+          case 'stopDiscovery':
+          case 'disconnect':
+            return true;
+          case 'getLocalName':
+            return 'Pixel Amigo';
+          case 'getBondedDevices':
+            return <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': '11:22:33:44:55:66',
+                'name': 'Moto G Pareado',
+                'address': '11:22:33:44:55:66',
+                'bonded': true,
+              },
+            ];
+          default:
+            return null;
+        }
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(btMethodChannel, null);
+        messenger.setMockMethodCallHandler(btEventChannel, null);
+      });
+
+      final session = SessionController();
+      addTearDown(() async {
+        await session.closeTransport(notify: false);
+        session.dispose();
+      });
+
+      await session.startBluetoothDiscovery();
+
+      expect(calls, containsAll(<String>['getBondedDevices', 'startDiscovery']));
+      expect(session.discoveredPeers.length, 1);
+      expect(session.discoveredPeers.first.name, 'Moto G Pareado');
+      expect(session.discoveredPeers.first.bonded, isTrue);
+
+      const codec = StandardMethodCodec();
+      await messenger.handlePlatformMessage(
+        'com.retrolink.arcade/bluetooth_events',
+        codec.encodeSuccessEnvelope(<String, dynamic>{
+          'event': 'peer_found',
+          'id': 'AA:BB:CC:DD:EE:01',
+          'name': 'AA:BB:CC:DD:EE:01',
+          'address': 'AA:BB:CC:DD:EE:01',
+          'bonded': false,
+        }),
+        (_) {},
+      );
+      await messenger.handlePlatformMessage(
+        'com.retrolink.arcade/bluetooth_events',
+        codec.encodeSuccessEnvelope(<String, dynamic>{
+          'event': 'peer_found',
+          'id': 'AA:BB:CC:DD:EE:02',
+          'name': 'Redmi Note',
+          'address': 'AA:BB:CC:DD:EE:02',
+          'bonded': false,
+        }),
+        (_) {},
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      expect(
+        session.discoveredPeers.map((p) => p.name).toList(),
+        <String>['Moto G Pareado', 'Redmi Note', 'AA:BB:CC:DD:EE:01'],
+      );
+
+      await messenger.handlePlatformMessage(
+        'com.retrolink.arcade/bluetooth_events',
+        codec.encodeSuccessEnvelope(<String, dynamic>{
+          'event': 'error',
+          'message': 'Falha ao conectar em Redmi Note.',
+        }),
+        (_) {},
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      expect(session.lastTransportError, 'Falha ao conectar em Redmi Note.');
+      session.clearError();
+      expect(session.lastTransportError, isNull);
     });
   });
 }

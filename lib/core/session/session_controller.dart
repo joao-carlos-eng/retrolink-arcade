@@ -106,6 +106,8 @@ class SessionController extends ChangeNotifier {
 
   bool bluetoothAvailable = false;
   bool bluetoothEnabled = false;
+  String? bluetoothLocalName;
+  String? lastTransportError;
 
   String? remotePlayerName;
   bool localReady = false;
@@ -125,6 +127,7 @@ class SessionController extends ChangeNotifier {
   StreamSubscription<List<DiscoveredPeer>>? _peersSub;
   StreamSubscription<String>? _incomingSub;
   StreamSubscription<String>? _logSub;
+  StreamSubscription<String>? _errorSub;
 
   Timer? _pingTimer;
   DateTime? _lastRxTime;
@@ -185,10 +188,17 @@ class SessionController extends ChangeNotifier {
   Future<void> refreshEnvironmentStatus() async {
     localIpv4s = await detectLocalIpv4Addresses();
     activeHostIp = localIpv4s.isNotEmpty ? localIpv4s.first : null;
-    final bt = BluetoothTransport();
-    bluetoothAvailable = await bt.isAvailable();
-    bluetoothEnabled = bluetoothAvailable ? await bt.isEnabled() : false;
-    await bt.dispose();
+    bluetoothAvailable = await BluetoothTransport.checkAvailable();
+    bluetoothEnabled =
+        bluetoothAvailable ? await BluetoothTransport.checkEnabled() : false;
+    bluetoothLocalName =
+        bluetoothAvailable ? await BluetoothTransport.getLocalName() : null;
+    notifyListeners();
+  }
+
+  void clearError() {
+    if (lastTransportError == null) return;
+    lastTransportError = null;
     notifyListeners();
   }
 
@@ -211,6 +221,7 @@ class SessionController extends ChangeNotifier {
     await closeTransport(notify: false);
     _transport = transport;
     _activeRole = role;
+    lastTransportError = null;
     connectionState = transport.currentState;
     discoveredPeers = const <DiscoveredPeer>[];
     remotePlayerName = null;
@@ -225,6 +236,12 @@ class SessionController extends ChangeNotifier {
     });
     _incomingSub = transport.incomingMessages.listen(_handleRawIncoming);
     _logSub = transport.logStream.listen(_addLog);
+    if (transport is BluetoothTransport) {
+      _errorSub = transport.errorStream.listen((message) {
+        lastTransportError = message;
+        notifyListeners();
+      });
+    }
     notifyListeners();
   }
 
@@ -264,19 +281,87 @@ class SessionController extends ChangeNotifier {
   }
 
   Future<void> startBluetoothHost() async {
+    lastTransportError = null;
     final bt = BluetoothTransport();
     await attachTransport(bt, role: PlayMode.multiplayerHost);
-    await bt.startHosting(
-      playerName: playerName,
-      gameTitle: selectedGame.title,
-    );
-    await bt.requestDiscoverable();
+    try {
+      await bt.startHosting(
+        playerName: playerName,
+        gameTitle: selectedGame.title,
+      );
+      bluetoothEnabled = true;
+      bluetoothLocalName = await BluetoothTransport.getLocalName();
+      await bt.requestDiscoverable();
+      notifyListeners();
+    } catch (_) {
+      await closeTransport(notify: false);
+      notifyListeners();
+      rethrow;
+    }
   }
 
   Future<void> startBluetoothDiscovery() async {
+    lastTransportError = null;
     final bt = BluetoothTransport();
     await attachTransport(bt, role: PlayMode.multiplayerClient);
-    await bt.startDiscovery();
+    try {
+      await bt.startDiscovery();
+      bluetoothEnabled = true;
+      bluetoothLocalName = await BluetoothTransport.getLocalName();
+      notifyListeners();
+    } catch (_) {
+      await closeTransport(notify: false);
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<void> stopDiscovery() async {
+    await _transport?.stopDiscovery();
+    notifyListeners();
+  }
+
+  Future<bool> requestBluetoothDiscoverable() async {
+    final transport = _transport;
+    if (transport is BluetoothTransport) {
+      return transport.requestDiscoverable();
+    }
+    final bt = BluetoothTransport();
+    try {
+      return await bt.requestDiscoverable();
+    } finally {
+      await bt.dispose();
+    }
+  }
+
+  Future<void> loadBluetoothBondedDevices() async {
+    if (!bluetoothAvailable) {
+      bluetoothAvailable = await BluetoothTransport.checkAvailable();
+    }
+    if (!bluetoothAvailable) return;
+    if (_transport is! BluetoothTransport &&
+        !isConnected &&
+        connectionState != TransportConnectionState.hosting &&
+        connectionState != TransportConnectionState.connecting) {
+      await attachTransport(
+        BluetoothTransport(),
+        role: PlayMode.multiplayerClient,
+      );
+    }
+    final peers = await BluetoothTransport.fetchBondedDevices();
+    if (peers.isEmpty) return;
+    final merged = <String, DiscoveredPeer>{
+      for (final p in discoveredPeers) p.id: p,
+    };
+    for (final p in peers) {
+      merged.putIfAbsent(p.id, () => p);
+    }
+    discoveredPeers = BluetoothTransport.sortPeers(merged.values);
+    notifyListeners();
+  }
+
+  Future<void> openBluetoothSettings() async {
+    await BluetoothTransport.openBluetoothSettings();
   }
 
   Future<void> startSimulatedSession({
@@ -599,11 +684,13 @@ class SessionController extends ChangeNotifier {
     await _peersSub?.cancel();
     await _incomingSub?.cancel();
     await _logSub?.cancel();
+    await _errorSub?.cancel();
     await _simRemoteSub?.cancel();
     _stateSub = null;
     _peersSub = null;
     _incomingSub = null;
     _logSub = null;
+    _errorSub = null;
     _simRemoteSub = null;
 
     _simBot?.dispose();

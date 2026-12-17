@@ -16,6 +16,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.BinaryMessenger
@@ -26,9 +27,9 @@ import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
 import java.util.UUID
-import java.util.concurrent.ExecutorService
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class BluetoothTransportPlugin(
     private val activity: Activity,
@@ -38,28 +39,48 @@ class BluetoothTransportPlugin(
     companion object {
         private const val METHOD_CHANNEL = "com.retrolink.arcade/bluetooth"
         private const val EVENT_CHANNEL = "com.retrolink.arcade/bluetooth_events"
-        private const val SERVICE_NAME = "RetroLinkArcade"
-        private val SERVICE_UUID: UUID = UUID.fromString("7a4b9e20-5c11-4d3e-9f88-2b6c1d4a8e01")
-        private const val REQUEST_PERMISSIONS_CODE = 45451
+
+        private const val SERVICE_NAME_INSECURE = "JogosClassicos"
+        private val SERVICE_UUID_INSECURE: UUID =
+            UUID.fromString("7a4b9e20-5c11-4d3e-9f88-2b6c1d4a8e01")
+
+        private const val SERVICE_NAME_SECURE = "JogosClassicosSecure"
+        private val SERVICE_UUID_SECURE: UUID =
+            UUID.fromString("7a4b9e20-5c11-4d3e-9f88-2b6c1d4a8e02")
+
+        private const val REQUEST_PERMISSIONS_CODE = 1001
+        private const val REQUEST_ENABLE_BT = 1002
+        private const val REQUEST_DISCOVERABLE_BT = 1003
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val methodChannel = MethodChannel(messenger, METHOD_CHANNEL)
     private val eventChannel = EventChannel(messenger, EVENT_CHANNEL)
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val sendExecutor = Executors.newSingleThreadExecutor()
 
+    private val adapter: BluetoothAdapter? = run {
+        val manager = activity.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        @Suppress("DEPRECATION")
+        manager?.adapter ?: BluetoothAdapter.getDefaultAdapter()
+    }
+
+    @Volatile
     private var eventSink: EventChannel.EventSink? = null
-    private var pendingPermissionResult: MethodChannel.Result? = null
 
-    private var serverSocket: BluetoothServerSocket? = null
-    private var connectedSocket: BluetoothSocket? = null
+    private val stateLock = Any()
+    private val sessionGen = AtomicInteger(0)
+
+    private var insecureServerSocket: BluetoothServerSocket? = null
+    private var secureServerSocket: BluetoothServerSocket? = null
+    private var pendingClientSocket: BluetoothSocket? = null
+    private var activeSocket: BluetoothSocket? = null
+
+    private val discoveredDevices = ConcurrentHashMap<String, BluetoothDevice>()
     private var discoveryReceiver: BroadcastReceiver? = null
-    private val isDisposed = AtomicBoolean(false)
 
-    private val ioExecutor: ExecutorService = Executors.newCachedThreadPool()
-    private val writeExecutor: ExecutorService = Executors.newSingleThreadExecutor()
-
-    private val bluetoothAdapter: BluetoothAdapter?
-        get() = (activity.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+    private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingEnableResult: MethodChannel.Result? = null
+    private var pendingDiscoverableResult: MethodChannel.Result? = null
 
     init {
         methodChannel.setMethodCallHandler(this)
@@ -74,35 +95,15 @@ class BluetoothTransportPlugin(
         eventSink = null
     }
 
-    private fun emitEvent(payload: Map<String, Any?>) {
-        if (isDisposed.get()) return
-        mainHandler.post {
-            if (!isDisposed.get()) {
-                eventSink?.success(payload)
-            }
-        }
-    }
-
-    private fun emitState(state: String, peerName: String? = null, peerId: String? = null) {
-        val map = mutableMapOf<String, Any?>(
-            "event" to "state",
-            "state" to state
-        )
-        if (peerName != null) map["peerName"] = peerName
-        if (peerId != null) map["peerId"] = peerId
-        emitEvent(map)
-    }
-
-    private fun emitError(message: String) {
-        emitEvent(mapOf("event" to "error", "message" to message))
-    }
-
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "isAvailable" -> result.success(bluetoothAdapter != null)
-            "isEnabled" -> result.success(bluetoothAdapter?.isEnabled == true)
+            "isAvailable" -> result.success(adapter != null)
+            "isEnabled" -> result.success(adapter?.isEnabled == true)
+            "getLocalName" -> handleGetLocalName(result)
             "requestPermissions" -> handleRequestPermissions(result)
+            "requestEnable" -> handleRequestEnable(result)
             "requestDiscoverable" -> handleRequestDiscoverable(result)
+            "openSettings" -> handleOpenSettings(result)
             "getBondedDevices" -> handleGetBondedDevices(result)
             "startHosting" -> handleStartHosting(result)
             "startDiscovery" -> handleStartDiscovery(result)
@@ -113,7 +114,7 @@ class BluetoothTransportPlugin(
             "connect" -> {
                 val deviceId = call.argument<String>("deviceId")
                 if (deviceId.isNullOrBlank()) {
-                    result.error("INVALID_ARGS", "deviceId é obrigatório", null)
+                    result.error("INVALID_ARGS", "ID do aparelho não informado.", null)
                 } else {
                     handleConnect(deviceId, result)
                 }
@@ -121,13 +122,13 @@ class BluetoothTransportPlugin(
             "send" -> {
                 val data = call.argument<String>("data")
                 if (data == null) {
-                    result.error("INVALID_ARGS", "data é obrigatório", null)
+                    result.error("INVALID_ARGS", "Mensagem vazia.", null)
                 } else {
                     handleSend(data, result)
                 }
             }
             "disconnect" -> {
-                disconnectInternal(emitDisconnected = true)
+                handleDisconnect()
                 result.success(true)
             }
             else -> result.notImplemented()
@@ -142,27 +143,83 @@ class BluetoothTransportPlugin(
                 Manifest.permission.BLUETOOTH_ADVERTISE
             )
         } else {
-            listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+            listOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            )
         }
     }
 
-    private fun hasAllPermissions(): Boolean {
-        return requiredPermissions().all { perm ->
-            ContextCompat.checkSelfPermission(activity, perm) == PackageManager.PERMISSION_GRANTED
+    private fun missingPermissions(): List<String> {
+        return requiredPermissions().filter { permission ->
+            ContextCompat.checkSelfPermission(activity, permission) !=
+                PackageManager.PERMISSION_GRANTED
         }
+    }
+
+    private fun hasAllPermissions(): Boolean = missingPermissions().isEmpty()
+
+    private fun hasConnectPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        return ContextCompat.checkSelfPermission(
+            activity,
+            Manifest.permission.BLUETOOTH_CONNECT
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasScanPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                activity,
+                Manifest.permission.BLUETOOTH_SCAN
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(
+                activity,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(
+                    activity,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun hasAdvertisePermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        return ContextCompat.checkSelfPermission(
+            activity,
+            Manifest.permission.BLUETOOTH_ADVERTISE
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun handleGetLocalName(result: MethodChannel.Result) {
+        if (adapter == null || !hasConnectPermission()) {
+            result.success(null)
+            return
+        }
+        val name = try {
+            adapter.name?.takeIf { it.isNotBlank() }
+        } catch (_: SecurityException) {
+            null
+        }
+        result.success(name)
     }
 
     private fun handleRequestPermissions(result: MethodChannel.Result) {
-        val missing = requiredPermissions().filter { perm ->
-            ContextCompat.checkSelfPermission(activity, perm) != PackageManager.PERMISSION_GRANTED
-        }
+        val missing = missingPermissions()
         if (missing.isEmpty()) {
             result.success(true)
             return
         }
         pendingPermissionResult?.success(false)
         pendingPermissionResult = result
-        ActivityCompat.requestPermissions(activity, missing.toTypedArray(), REQUEST_PERMISSIONS_CODE)
+        ActivityCompat.requestPermissions(
+            activity,
+            missing.toTypedArray(),
+            REQUEST_PERMISSIONS_CODE
+        )
     }
 
     fun onRequestPermissionsResult(
@@ -175,328 +232,613 @@ class BluetoothTransportPlugin(
             grantResults.all { it == PackageManager.PERMISSION_GRANTED }
         val pending = pendingPermissionResult
         pendingPermissionResult = null
-        mainHandler.post {
-            pending?.success(granted)
-        }
+        pending?.success(granted || hasAllPermissions())
         return true
     }
 
     @SuppressLint("MissingPermission")
-    private fun handleRequestDiscoverable(result: MethodChannel.Result) {
-        if (!hasAllPermissions()) {
-            result.error("PERMISSION_DENIED", "Permissões Bluetooth não concedidas.", null)
+    @Suppress("DEPRECATION")
+    private fun handleRequestEnable(result: MethodChannel.Result) {
+        if (adapter == null) {
+            result.success(false)
             return
         }
+        if (adapter.isEnabled) {
+            result.success(true)
+            return
+        }
+        if (!hasConnectPermission()) {
+            result.success(false)
+            return
+        }
+        pendingEnableResult?.success(false)
+        pendingEnableResult = result
+        try {
+            val intent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
+            activity.startActivityForResult(intent, REQUEST_ENABLE_BT)
+        } catch (_: Exception) {
+            pendingEnableResult = null
+            result.success(false)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun handleRequestDiscoverable(result: MethodChannel.Result) {
+        if (adapter == null || !hasAdvertisePermission() || !hasConnectPermission()) {
+            result.success(false)
+            return
+        }
+        pendingDiscoverableResult?.success(false)
+        pendingDiscoverableResult = result
         try {
             val intent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
                 putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300)
             }
+            activity.startActivityForResult(intent, REQUEST_DISCOVERABLE_BT)
+        } catch (_: Exception) {
+            pendingDiscoverableResult = null
+            result.success(false)
+        }
+    }
+
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        return when (requestCode) {
+            REQUEST_ENABLE_BT -> {
+                val pending = pendingEnableResult
+                pendingEnableResult = null
+                val enabled = resultCode == Activity.RESULT_OK || adapter?.isEnabled == true
+                pending?.success(enabled)
+                true
+            }
+            REQUEST_DISCOVERABLE_BT -> {
+                val pending = pendingDiscoverableResult
+                pendingDiscoverableResult = null
+                val allowed = resultCode != Activity.RESULT_CANCELED
+                pending?.success(allowed)
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun handleOpenSettings(result: MethodChannel.Result) {
+        try {
+            val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
             activity.startActivity(intent)
             result.success(true)
-        } catch (e: SecurityException) {
-            result.error("SECURITY_ERROR", e.message, null)
-        } catch (e: Exception) {
-            result.error("DISCOVERABLE_ERROR", e.message, null)
+        } catch (_: Exception) {
+            result.success(false)
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun safeDeviceName(device: BluetoothDevice, extraName: String? = null): String {
+        if (!extraName.isNullOrBlank()) {
+            return extraName.trim()
+        }
+        if (hasConnectPermission()) {
+            try {
+                val name = device.name
+                if (!name.isNullOrBlank()) {
+                    return name.trim()
+                }
+            } catch (_: SecurityException) {
+                // Fallback to hardware address below.
+            }
+        }
+        return device.address
     }
 
     @SuppressLint("MissingPermission")
     private fun handleGetBondedDevices(result: MethodChannel.Result) {
-        val adapter = bluetoothAdapter
-        if (adapter == null) {
-            result.success(emptyList<Map<String, Any?>>())
+        if (adapter == null || !hasConnectPermission()) {
+            result.success(emptyList<Map<String, Any>>())
             return
         }
-        if (!hasAllPermissions()) {
-            result.error("PERMISSION_DENIED", "Permissões Bluetooth não concedidas.", null)
-            return
-        }
-        try {
-            val devices = adapter.bondedDevices.orEmpty().map { device ->
+        val list = try {
+            adapter.bondedDevices.orEmpty().map { device ->
+                discoveredDevices[device.address] = device
                 mapOf(
                     "id" to device.address,
-                    "name" to (device.name ?: device.address),
+                    "name" to safeDeviceName(device),
+                    "address" to device.address,
                     "bonded" to true
                 )
             }
-            result.success(devices)
-        } catch (e: SecurityException) {
-            result.error("SECURITY_ERROR", e.message, null)
+        } catch (_: SecurityException) {
+            emptyList()
         }
+        result.success(list)
     }
 
     @SuppressLint("MissingPermission")
     private fun handleStartHosting(result: MethodChannel.Result) {
-        val adapter = bluetoothAdapter
-        if (adapter == null || !adapter.isEnabled) {
-            result.error("BT_DISABLED", "Bluetooth indisponível ou desligado.", null)
+        val btAdapter = adapter
+        if (btAdapter == null) {
+            result.error("BT_UNAVAILABLE", "Este aparelho não possui Bluetooth.", null)
             return
         }
-        if (!hasAllPermissions()) {
-            result.error("PERMISSION_DENIED", "Permissões Bluetooth não concedidas.", null)
+        if (!hasConnectPermission() || !hasAdvertisePermission()) {
+            result.error(
+                "BT_PERMISSION",
+                "Permissões de Bluetooth são necessárias para abrir a sala.",
+                null
+            )
+            return
+        }
+        if (!btAdapter.isEnabled) {
+            result.error(
+                "BT_DISABLED",
+                "O Bluetooth está desligado. Ligue o Bluetooth e tente novamente.",
+                null
+            )
             return
         }
 
-        disconnectInternal(emitDisconnected = false)
+        stopDiscoveryInternal()
+        val myGen = sessionGen.incrementAndGet()
+        synchronized(stateLock) {
+            closeAllSocketsLocked()
+        }
+
+        var openedInsecure: BluetoothServerSocket? = null
+        var openedSecure: BluetoothServerSocket? = null
+        var lastException: Exception? = null
+
+        try {
+            openedInsecure = btAdapter.listenUsingInsecureRfcommWithServiceRecord(
+                SERVICE_NAME_INSECURE,
+                SERVICE_UUID_INSECURE
+            )
+        } catch (e: Exception) {
+            lastException = e
+        }
+
+        try {
+            openedSecure = btAdapter.listenUsingRfcommWithServiceRecord(
+                SERVICE_NAME_SECURE,
+                SERVICE_UUID_SECURE
+            )
+        } catch (e: Exception) {
+            if (lastException == null) lastException = e
+        }
+
+        if (openedInsecure == null && openedSecure == null) {
+            val msg = "Não foi possível abrir a sala Bluetooth: ${lastException?.message ?: "erro desconhecido"}"
+            emitError(msg)
+            emitState("disconnected")
+            result.error("HOST_FAILED", msg, null)
+            return
+        }
+
+        synchronized(stateLock) {
+            if (myGen != sessionGen.get()) {
+                runCatching { openedInsecure?.close() }
+                runCatching { openedSecure?.close() }
+                result.error("CANCELLED", "Sessão substituída antes de iniciar.", null)
+                return
+            }
+            insecureServerSocket = openedInsecure
+            secureServerSocket = openedSecure
+        }
+
+        openedInsecure?.let { startAcceptLoop(it, myGen, "BT-Accept-Insecure") }
+        openedSecure?.let { startAcceptLoop(it, myGen, "BT-Accept-Secure") }
+
         emitState("hosting")
         result.success(true)
+    }
 
-        ioExecutor.execute {
+    private fun startAcceptLoop(
+        serverSocket: BluetoothServerSocket,
+        myGen: Int,
+        threadName: String
+    ) {
+        Thread({
             try {
-                val ss = adapter.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SERVICE_UUID)
-                serverSocket = ss
-                val socket = ss.accept()
-                try {
-                    ss.close()
-                } catch (_: IOException) {
+                while (myGen == sessionGen.get()) {
+                    val accepted = serverSocket.accept() ?: continue
+                    if (onSocketEstablished(accepted, myGen)) {
+                        break
+                    }
                 }
-                if (serverSocket === ss) {
-                    serverSocket = null
-                }
-                connectedSocket = socket
-                val peerName = try {
-                    socket.remoteDevice?.name ?: socket.remoteDevice?.address ?: "Jogador 2"
-                } catch (_: SecurityException) {
-                    "Jogador 2"
-                }
-                val peerId = socket.remoteDevice?.address ?: "bt-peer"
-                emitState("connected", peerName = peerName, peerId = peerId)
-                startReadLoop(socket)
-            } catch (e: SecurityException) {
-                emitError("Permissão Bluetooth negada ao hospedar: ${e.message}")
-                emitState("disconnected")
             } catch (e: IOException) {
-                if (!isDisposed.get()) {
-                    emitError("Servidor Bluetooth encerrado: ${e.message}")
-                    emitState("disconnected")
+                val unexpected = synchronized(stateLock) {
+                    myGen == sessionGen.get() && activeSocket == null
                 }
+                if (unexpected) {
+                    val otherStillListening = synchronized(stateLock) {
+                        val other = if (serverSocket === insecureServerSocket) {
+                            secureServerSocket
+                        } else {
+                            insecureServerSocket
+                        }
+                        if (serverSocket === insecureServerSocket) {
+                            insecureServerSocket = null
+                        } else if (serverSocket === secureServerSocket) {
+                            secureServerSocket = null
+                        }
+                        other != null
+                    }
+                    if (!otherStillListening) {
+                        emitError("A escuta Bluetooth foi encerrada: ${e.message ?: "conexão fechada"}")
+                        emitState("disconnected")
+                    }
+                }
+            } finally {
+                runCatching { serverSocket.close() }
             }
+        }, threadName).apply {
+            isDaemon = true
+            start()
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun handleStartDiscovery(result: MethodChannel.Result) {
-        val adapter = bluetoothAdapter
-        if (adapter == null || !adapter.isEnabled) {
-            result.error("BT_DISABLED", "Bluetooth indisponível ou desligado.", null)
+        val btAdapter = adapter
+        if (btAdapter == null) {
+            result.error("BT_UNAVAILABLE", "Este aparelho não possui Bluetooth.", null)
             return
         }
-        if (!hasAllPermissions()) {
-            result.error("PERMISSION_DENIED", "Permissões Bluetooth não concedidas.", null)
+        if (!hasScanPermission() || !hasConnectPermission()) {
+            result.error(
+                "BT_PERMISSION",
+                "Permissões de Bluetooth/Localização são necessárias para procurar aparelhos.",
+                null
+            )
+            return
+        }
+        if (!btAdapter.isEnabled) {
+            result.error(
+                "BT_DISABLED",
+                "O Bluetooth está desligado. Ligue o Bluetooth e tente novamente.",
+                null
+            )
             return
         }
 
         stopDiscoveryInternal()
 
-        try {
-            adapter.bondedDevices.orEmpty().forEach { device ->
-                emitEvent(
-                    mapOf(
-                        "event" to "peer_found",
-                        "id" to device.address,
-                        "name" to (device.name ?: device.address),
-                        "bonded" to true
-                    )
-                )
-            }
-
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    when (intent?.action) {
-                        BluetoothDevice.ACTION_FOUND -> {
-                            val device: BluetoothDevice? =
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    intent.getParcelableExtra(
-                                        BluetoothDevice.EXTRA_DEVICE,
-                                        BluetoothDevice::class.java
-                                    )
-                                } else {
-                                    @Suppress("DEPRECATION")
-                                    intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-                                }
-                            if (device != null) {
-                                val name = try {
-                                    device.name ?: device.address
-                                } catch (_: SecurityException) {
-                                    device.address
-                                }
-                                val bonded = try {
-                                    device.bondState == BluetoothDevice.BOND_BONDED
-                                } catch (_: SecurityException) {
-                                    false
-                                }
-                                emitEvent(
-                                    mapOf(
-                                        "event" to "peer_found",
-                                        "id" to device.address,
-                                        "name" to name,
-                                        "bonded" to bonded
-                                    )
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val action = intent?.action ?: return
+                when (action) {
+                    BluetoothDevice.ACTION_FOUND,
+                    BluetoothDevice.ACTION_NAME_CHANGED -> {
+                        val device: BluetoothDevice? =
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                intent.getParcelableExtra(
+                                    BluetoothDevice.EXTRA_DEVICE,
+                                    BluetoothDevice::class.java
                                 )
+                            } else {
+                                @Suppress("DEPRECATION")
+                                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
                             }
+                        if (device != null) {
+                            val extraName = intent.getStringExtra(BluetoothDevice.EXTRA_NAME)
+                            discoveredDevices[device.address] = device
+                            val bonded = try {
+                                device.bondState == BluetoothDevice.BOND_BONDED
+                            } catch (_: SecurityException) {
+                                false
+                            }
+                            emitEvent(
+                                mapOf(
+                                    "event" to "peer_found",
+                                    "id" to device.address,
+                                    "name" to safeDeviceName(device, extraName),
+                                    "address" to device.address,
+                                    "bonded" to bonded
+                                )
+                            )
                         }
-                        BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
-                            emitEvent(mapOf("event" to "discovery_finished"))
-                        }
+                    }
+                    BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                        emitEvent(mapOf("event" to "discovery_finished"))
                     }
                 }
             }
+        }
 
-            val filter = IntentFilter().apply {
-                addAction(BluetoothDevice.ACTION_FOUND)
-                addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                activity.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-            } else {
-                activity.registerReceiver(receiver, filter)
-            }
-            discoveryReceiver = receiver
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothDevice.ACTION_NAME_CHANGED)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            activity.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            activity.registerReceiver(receiver, filter)
+        }
+        discoveryReceiver = receiver
 
-            if (adapter.isDiscovering) {
-                adapter.cancelDiscovery()
+        try {
+            if (btAdapter.isDiscovering) {
+                btAdapter.cancelDiscovery()
             }
-            val started = adapter.startDiscovery()
+            val started = btAdapter.startDiscovery()
+            if (!started) {
+                emitError("Não foi possível iniciar a busca Bluetooth neste aparelho.")
+            }
             result.success(started)
         } catch (e: SecurityException) {
-            result.error("SECURITY_ERROR", e.message, null)
-        } catch (e: Exception) {
-            result.error("DISCOVERY_ERROR", e.message, null)
+            stopDiscoveryInternal()
+            result.error("BT_PERMISSION", "Permissão negada para buscar aparelhos.", e.message)
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun stopDiscoveryInternal() {
-        try {
-            val adapter = bluetoothAdapter
-            if (adapter != null && hasAllPermissions() && adapter.isDiscovering) {
-                adapter.cancelDiscovery()
-            }
-        } catch (_: SecurityException) {
-        } catch (_: Exception) {
+        discoveryReceiver?.let { receiver ->
+            runCatching { activity.unregisterReceiver(receiver) }
         }
-        val receiver = discoveryReceiver
         discoveryReceiver = null
-        if (receiver != null) {
+        if (adapter != null && hasScanPermission()) {
             try {
-                activity.unregisterReceiver(receiver)
-            } catch (_: IllegalArgumentException) {
+                if (adapter.isDiscovering) {
+                    adapter.cancelDiscovery()
+                }
+            } catch (_: SecurityException) {
+                // Ignored cleanly.
             }
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun handleConnect(deviceId: String, result: MethodChannel.Result) {
-        val adapter = bluetoothAdapter
-        if (adapter == null || !adapter.isEnabled) {
-            result.error("BT_DISABLED", "Bluetooth indisponível ou desligado.", null)
+        val btAdapter = adapter
+        if (btAdapter == null) {
+            result.error("BT_UNAVAILABLE", "Este aparelho não possui Bluetooth.", null)
             return
         }
-        if (!hasAllPermissions()) {
-            result.error("PERMISSION_DENIED", "Permissões Bluetooth não concedidas.", null)
+        if (!hasConnectPermission()) {
+            result.error(
+                "BT_PERMISSION",
+                "Permissão BLUETOOTH_CONNECT necessária para conectar.",
+                null
+            )
+            return
+        }
+        if (!btAdapter.isEnabled) {
+            result.error(
+                "BT_DISABLED",
+                "O Bluetooth está desligado. Ligue o Bluetooth e tente novamente.",
+                null
+            )
             return
         }
 
+        val device = try {
+            discoveredDevices[deviceId] ?: btAdapter.getRemoteDevice(deviceId)
+        } catch (_: IllegalArgumentException) {
+            result.error("INVALID_PEER", "Endereço Bluetooth inválido: $deviceId", null)
+            return
+        }
+
+        val myGen = sessionGen.incrementAndGet()
+        synchronized(stateLock) {
+            closeAllSocketsLocked()
+        }
         stopDiscoveryInternal()
-        disconnectInternal(emitDisconnected = false)
-        emitState("connecting", peerId = deviceId)
+
+        val peerName = safeDeviceName(device)
+        emitState("connecting", peerName = peerName, peerId = device.address)
         result.success(true)
 
-        ioExecutor.execute {
+        Thread({
             try {
-                val device = adapter.getRemoteDevice(deviceId)
-                val socket = device.createRfcommSocketToServiceRecord(SERVICE_UUID)
-                socket.connect()
-                connectedSocket = socket
-                val peerName = try {
-                    device.name ?: device.address
-                } catch (_: SecurityException) {
-                    device.address
+                // Let the Android Bluetooth stack settle after cancelDiscovery() before RFCOMM connect().
+                Thread.sleep(300)
+            } catch (_: InterruptedException) {
+                return@Thread
+            }
+            if (myGen != sessionGen.get()) return@Thread
+
+            var lastError: IOException? = null
+            var connected: BluetoothSocket? = null
+
+            // Attempt 1: Insecure RFCOMM (works reliably without prior OS pairing).
+            try {
+                val insecure = device.createInsecureRfcommSocketToServiceRecord(SERVICE_UUID_INSECURE)
+                synchronized(stateLock) {
+                    if (myGen != sessionGen.get()) {
+                        runCatching { insecure.close() }
+                        return@Thread
+                    }
+                    pendingClientSocket = insecure
                 }
-                emitState("connected", peerName = peerName, peerId = device.address)
-                startReadLoop(socket)
-            } catch (e: SecurityException) {
-                emitError("Permissão Bluetooth negada ao conectar: ${e.message}")
-                emitState("disconnected")
+                insecure.connect()
+                connected = insecure
             } catch (e: IOException) {
-                emitError("Falha ao conectar via Bluetooth: ${e.message}")
-                emitState("disconnected")
-            } catch (e: IllegalArgumentException) {
-                emitError("Endereço Bluetooth inválido: $deviceId")
+                lastError = e
+                synchronized(stateLock) {
+                    runCatching { pendingClientSocket?.close() }
+                    pendingClientSocket = null
+                }
+            }
+
+            // Attempt 2: Secure RFCOMM fallback (if devices are already paired or OEM prefers bonded channel).
+            if (connected == null && myGen == sessionGen.get()) {
+                try {
+                    val secure = device.createRfcommSocketToServiceRecord(SERVICE_UUID_SECURE)
+                    synchronized(stateLock) {
+                        if (myGen != sessionGen.get()) {
+                            runCatching { secure.close() }
+                            return@Thread
+                        }
+                        pendingClientSocket = secure
+                    }
+                    secure.connect()
+                    connected = secure
+                } catch (e: IOException) {
+                    lastError = e
+                    synchronized(stateLock) {
+                        runCatching { pendingClientSocket?.close() }
+                        pendingClientSocket = null
+                    }
+                }
+            }
+
+            if (myGen != sessionGen.get()) {
+                runCatching { connected?.close() }
+                return@Thread
+            }
+
+            val established = connected
+            if (established != null) {
+                onSocketEstablished(established, myGen)
+            } else {
+                emitError(
+                    "Falha ao conectar em $peerName. Confira se o outro celular abriu a sala Bluetooth no Jogos Clássicos, está próximo e visível. (${lastError?.message ?: "sem resposta"})"
+                )
                 emitState("disconnected")
             }
+        }, "BT-Connect").apply {
+            isDaemon = true
+            start()
         }
     }
 
-    private fun startReadLoop(socket: BluetoothSocket) {
-        try {
-            val reader = BufferedReader(InputStreamReader(socket.inputStream, Charsets.UTF_8))
-            while (connectedSocket === socket && !isDisposed.get()) {
-                val line = reader.readLine() ?: break
-                if (line.isNotEmpty()) {
-                    emitEvent(mapOf("event" to "message", "data" to line))
+    @SuppressLint("MissingPermission")
+    private fun onSocketEstablished(socket: BluetoothSocket, myGen: Int): Boolean {
+        synchronized(stateLock) {
+            if (myGen != sessionGen.get() || activeSocket != null) {
+                runCatching { socket.close() }
+                return false
+            }
+            pendingClientSocket = null
+            activeSocket = socket
+            runCatching { insecureServerSocket?.close() }
+            insecureServerSocket = null
+            runCatching { secureServerSocket?.close() }
+            secureServerSocket = null
+        }
+
+        stopDiscoveryInternal()
+
+        val peerName = safeDeviceName(socket.remoteDevice)
+        val peerId = socket.remoteDevice.address
+        startReaderThread(socket, myGen)
+        emitState("connected", peerName = peerName, peerId = peerId)
+        return true
+    }
+
+    private fun startReaderThread(socket: BluetoothSocket, myGen: Int) {
+        Thread({
+            try {
+                val reader = BufferedReader(InputStreamReader(socket.inputStream, Charsets.UTF_8))
+                while (myGen == sessionGen.get()) {
+                    val line = reader.readLine() ?: break
+                    if (line.isNotEmpty()) {
+                        emitEvent(mapOf("event" to "message", "data" to line))
+                    }
+                }
+            } catch (_: IOException) {
+                // Socket closed or remote side left cleanly.
+            } finally {
+                val shouldEmitDisconnect = synchronized(stateLock) {
+                    val wasActive = activeSocket === socket
+                    if (wasActive) {
+                        activeSocket = null
+                    }
+                    runCatching { socket.close() }
+                    wasActive && myGen == sessionGen.get()
+                }
+                if (shouldEmitDisconnect) {
+                    emitState("disconnected")
                 }
             }
-        } catch (e: IOException) {
-            if (connectedSocket === socket && !isDisposed.get()) {
-                emitError("Conexão Bluetooth interrompida: ${e.message}")
-            }
-        } finally {
-            if (connectedSocket === socket) {
-                disconnectInternal(emitDisconnected = true)
-            }
+        }, "BT-Reader").apply {
+            isDaemon = true
+            start()
         }
     }
 
     private fun handleSend(data: String, result: MethodChannel.Result) {
-        val socket = connectedSocket
+        val socket = synchronized(stateLock) { activeSocket }
         if (socket == null || !socket.isConnected) {
-            result.error("NOT_CONNECTED", "Nenhum dispositivo Bluetooth conectado.", null)
+            result.error("NOT_CONNECTED", "Nenhum aparelho conectado.", null)
             return
         }
-        writeExecutor.execute {
+        val genAtEnqueue = sessionGen.get()
+        val payload = (data + "\n").toByteArray(Charsets.UTF_8)
+        sendExecutor.execute {
             try {
-                val bytes = (data + "\n").toByteArray(Charsets.UTF_8)
-                val out = socket.outputStream
-                out.write(bytes)
-                out.flush()
+                synchronized(socket) {
+                    socket.outputStream.write(payload)
+                    socket.outputStream.flush()
+                }
                 mainHandler.post { result.success(true) }
             } catch (e: IOException) {
-                mainHandler.post { result.error("SEND_ERROR", e.message, null) }
-                disconnectInternal(emitDisconnected = true)
+                val wasCurrent = synchronized(stateLock) {
+                    val match = activeSocket === socket && genAtEnqueue == sessionGen.get()
+                    if (activeSocket === socket) {
+                        activeSocket = null
+                    }
+                    runCatching { socket.close() }
+                    match
+                }
+                mainHandler.post {
+                    if (wasCurrent) {
+                        emitError("Conexão Bluetooth perdida ao enviar dados: ${e.message ?: "desconectado"}")
+                        emitState("disconnected")
+                    }
+                    result.error("SEND_ERROR", e.message ?: "Erro ao enviar mensagem.", null)
+                }
             }
         }
     }
 
-    private fun disconnectInternal(emitDisconnected: Boolean) {
+    private fun handleDisconnect() {
+        sessionGen.incrementAndGet()
         stopDiscoveryInternal()
-        val ss = serverSocket
-        serverSocket = null
-        if (ss != null) {
-            try {
-                ss.close()
-            } catch (_: IOException) {
-            }
+        synchronized(stateLock) {
+            closeAllSocketsLocked()
         }
-        val cs = connectedSocket
-        connectedSocket = null
-        if (cs != null) {
-            try {
-                cs.close()
-            } catch (_: IOException) {
-            }
+        emitState("disconnected")
+    }
+
+    private fun closeAllSocketsLocked() {
+        runCatching { pendingClientSocket?.close() }
+        pendingClientSocket = null
+        runCatching { activeSocket?.close() }
+        activeSocket = null
+        runCatching { insecureServerSocket?.close() }
+        insecureServerSocket = null
+        runCatching { secureServerSocket?.close() }
+        secureServerSocket = null
+    }
+
+    private fun emitEvent(payload: Map<String, Any?>) {
+        mainHandler.post {
+            eventSink?.success(payload)
         }
-        if (emitDisconnected) {
-            emitState("disconnected")
-        }
+    }
+
+    private fun emitState(state: String, peerName: String? = null, peerId: String? = null) {
+        val payload = mutableMapOf<String, Any?>(
+            "event" to "state",
+            "state" to state
+        )
+        if (peerName != null) payload["peerName"] = peerName
+        if (peerId != null) payload["peerId"] = peerId
+        emitEvent(payload)
+    }
+
+    private fun emitError(message: String) {
+        emitEvent(mapOf("event" to "error", "message" to message))
     }
 
     fun dispose() {
-        isDisposed.set(true)
-        disconnectInternal(emitDisconnected = false)
-        ioExecutor.shutdownNow()
-        writeExecutor.shutdownNow()
+        handleDisconnect()
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
+        pendingPermissionResult = null
+        pendingEnableResult = null
+        pendingDiscoverableResult = null
+        sendExecutor.shutdownNow()
     }
 }

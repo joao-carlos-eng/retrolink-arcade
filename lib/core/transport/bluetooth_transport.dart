@@ -1,144 +1,45 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 import 'game_transport.dart';
 
 class BluetoothTransport implements GameTransport {
-  static const MethodChannel _method = MethodChannel('com.retrolink.arcade/bluetooth');
-  static const EventChannel _events = EventChannel('com.retrolink.arcade/bluetooth_events');
+  static const MethodChannel _method =
+      MethodChannel('com.retrolink.arcade/bluetooth');
+  static const EventChannel _events =
+      EventChannel('com.retrolink.arcade/bluetooth_events');
 
-  final _stateController = StreamController<TransportConnectionState>.broadcast();
-  final _peersController = StreamController<List<DiscoveredPeer>>.broadcast();
-  final _incomingController = StreamController<String>.broadcast();
-  final _logController = StreamController<String>.broadcast();
+  static final RegExp _macPattern =
+      RegExp(r'^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$');
 
-  final Map<String, DiscoveredPeer> _peers = <String, DiscoveredPeer>{};
+  final StreamController<TransportConnectionState> _stateController =
+      StreamController<TransportConnectionState>.broadcast();
+  final StreamController<List<DiscoveredPeer>> _peersController =
+      StreamController<List<DiscoveredPeer>>.broadcast();
+  final StreamController<String> _messagesController =
+      StreamController<String>.broadcast();
+  final StreamController<String> _logController =
+      StreamController<String>.broadcast();
+  final StreamController<String> _errorController =
+      StreamController<String>.broadcast();
+
+  final Map<String, DiscoveredPeer> _peersById = <String, DiscoveredPeer>{};
   StreamSubscription<dynamic>? _eventSub;
   TransportConnectionState _state = TransportConnectionState.idle;
-  bool _listening = false;
   bool _disposed = false;
 
-  @override
-  TransportKind get kind => TransportKind.bluetooth;
-
-  @override
-  TransportConnectionState get currentState => _state;
-
-  @override
-  Stream<TransportConnectionState> get connectionStateStream => _stateController.stream;
-
-  @override
-  Stream<List<DiscoveredPeer>> get discoveredPeersStream => _peersController.stream;
-
-  @override
-  Stream<String> get incomingMessages => _incomingController.stream;
-
-  @override
-  Stream<String> get logStream => _logController.stream;
-
-  void _setState(TransportConnectionState next) {
-    if (_disposed) return;
-    _state = next;
-    _stateController.add(next);
-  }
-
-  void _log(String msg) {
-    if (_disposed) return;
-    _logController.add(msg);
-  }
-
-  void _ensureEventListening() {
-    if (_listening || kIsWeb) return;
-    _listening = true;
-    try {
-      _eventSub = _events.receiveBroadcastStream().listen(
-        (dynamic raw) {
-          if (raw is! Map) return;
-          final event = raw['event'] as String?;
-          switch (event) {
-            case 'state':
-              final st = raw['state'] as String?;
-              switch (st) {
-                case 'hosting':
-                  _setState(TransportConnectionState.hosting);
-                case 'discovering':
-                  _setState(TransportConnectionState.discovering);
-                case 'connecting':
-                  _setState(TransportConnectionState.connecting);
-                case 'connected':
-                  final name = raw['peerName'] as String? ?? 'Bluetooth Peer';
-                  _log('Bluetooth conectado a $name.');
-                  _setState(TransportConnectionState.connected);
-                case 'disconnected':
-                  _log('Bluetooth desconectado.');
-                  _setState(TransportConnectionState.disconnected);
-                default:
-                  _setState(TransportConnectionState.idle);
-              }
-            case 'peer_found':
-              final id = raw['id'] as String?;
-              final name = raw['name'] as String?;
-              final bonded = raw['bonded'] as bool? ?? false;
-              if (id != null && id.isNotEmpty) {
-                _peers[id] = DiscoveredPeer(
-                  id: id,
-                  name: (name != null && name.isNotEmpty) ? name : id,
-                  kind: TransportKind.bluetooth,
-                  bonded: bonded,
-                  lastSeen: DateTime.now(),
-                );
-                _emitPeers();
-              }
-            case 'discovery_finished':
-              _log('Varredura Bluetooth concluída (${_peers.length} dispositivos).');
-              if (_state == TransportConnectionState.discovering) {
-                _setState(TransportConnectionState.idle);
-              }
-            case 'message':
-              final data = raw['data'] as String?;
-              if (data != null && data.isNotEmpty && !_disposed) {
-                _incomingController.add(data);
-              }
-            case 'error':
-              final msg = raw['message'] as String? ?? 'Erro Bluetooth';
-              _log('Bluetooth: $msg');
-          }
-        },
-        onError: (Object err) {
-          _log('Canal Bluetooth indisponível: $err');
-        },
-      );
-    } catch (_) {
-      _listening = false;
-    }
-  }
-
-  void _emitPeers() {
-    if (_disposed) return;
-    final list = _peers.values.toList()
-      ..sort((a, b) {
-        if (a.bonded != b.bonded) return a.bonded ? -1 : 1;
-        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      });
-    _peersController.add(list);
-  }
-
-  @override
-  Future<bool> isAvailable() async {
+  static Future<bool> checkAvailable() async {
     if (kIsWeb) return false;
     try {
-      final result = await _method.invokeMethod<bool>('isAvailable');
-      return result ?? false;
-    } on MissingPluginException {
-      return false;
+      return await _method.invokeMethod<bool>('isAvailable') ?? false;
     } catch (_) {
       return false;
     }
   }
 
-  Future<bool> isEnabled() async {
+  static Future<bool> checkEnabled() async {
     if (kIsWeb) return false;
     try {
       return await _method.invokeMethod<bool>('isEnabled') ?? false;
@@ -147,12 +48,131 @@ class BluetoothTransport implements GameTransport {
     }
   }
 
+  static Future<String?> getLocalName() async {
+    if (kIsWeb) return null;
+    try {
+      final name = await _method.invokeMethod<String>('getLocalName');
+      if (name == null || name.trim().isEmpty) return null;
+      return name.trim();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> openBluetoothSettings() async {
+    if (kIsWeb) return false;
+    try {
+      return await _method.invokeMethod<bool>('openSettings') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<DiscoveredPeer>> fetchBondedDevices() async {
+    if (kIsWeb) return const <DiscoveredPeer>[];
+    try {
+      final rawList =
+          await _method.invokeMethod<List<dynamic>>('getBondedDevices');
+      if (rawList == null) return const <DiscoveredPeer>[];
+      final peers = <DiscoveredPeer>[];
+      for (final item in rawList) {
+        if (item is Map) {
+          final peer = _peerFromMap(item, defaultBonded: true);
+          if (peer != null) {
+            peers.add(peer);
+          }
+        }
+      }
+      return sortPeers(peers);
+    } catch (_) {
+      return const <DiscoveredPeer>[];
+    }
+  }
+
+  static bool looksLikeMacAddress(String value) {
+    final trimmed = value.trim();
+    return trimmed.isEmpty || _macPattern.hasMatch(trimmed);
+  }
+
+  static List<DiscoveredPeer> sortPeers(Iterable<DiscoveredPeer> input) {
+    final list = input.toList();
+    list.sort((a, b) {
+      if (a.bonded != b.bonded) {
+        return a.bonded ? -1 : 1;
+      }
+      final aHasName = !looksLikeMacAddress(a.name) && a.name != a.address;
+      final bHasName = !looksLikeMacAddress(b.name) && b.name != b.address;
+      if (aHasName != bHasName) {
+        return aHasName ? -1 : 1;
+      }
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return list;
+  }
+
+  static DiscoveredPeer? _peerFromMap(
+    Map<dynamic, dynamic> map, {
+    bool defaultBonded = false,
+  }) {
+    final id = (map['id'] ?? map['address'])?.toString().trim();
+    if (id == null || id.isEmpty) return null;
+    final address = map['address']?.toString().trim() ?? id;
+    final rawName = map['name']?.toString().trim();
+    final name = (rawName != null && rawName.isNotEmpty) ? rawName : address;
+    final bonded = map['bonded'] is bool ? map['bonded'] as bool : defaultBonded;
+
+    return DiscoveredPeer(
+      id: id,
+      name: name,
+      kind: TransportKind.bluetooth,
+      address: address,
+      bonded: bonded,
+      lastSeen: DateTime.now(),
+    );
+  }
+
+  @override
+  TransportKind get kind => TransportKind.bluetooth;
+
+  @override
+  TransportConnectionState get currentState => _state;
+
+  @override
+  Stream<TransportConnectionState> get connectionStateStream =>
+      _stateController.stream;
+
+  @override
+  Stream<List<DiscoveredPeer>> get discoveredPeersStream =>
+      _peersController.stream;
+
+  @override
+  Stream<String> get incomingMessages => _messagesController.stream;
+
+  @override
+  Stream<String> get logStream => _logController.stream;
+
+  Stream<String> get errorStream => _errorController.stream;
+
+  @override
+  Future<bool> isAvailable() => checkAvailable();
+
+  Future<bool> isEnabled() => checkEnabled();
+
   Future<bool> requestPermissions() async {
     if (kIsWeb) return false;
     try {
       return await _method.invokeMethod<bool>('requestPermissions') ?? false;
-    } catch (e) {
-      _log('Falha ao solicitar permissões Bluetooth: $e');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> requestEnable() async {
+    if (kIsWeb) return false;
+    try {
+      final enabled = await _method.invokeMethod<bool>('requestEnable');
+      return enabled ?? false;
+    } catch (_) {
       return false;
     }
   }
@@ -161,32 +181,148 @@ class BluetoothTransport implements GameTransport {
     if (kIsWeb) return false;
     try {
       return await _method.invokeMethod<bool>('requestDiscoverable') ?? false;
-    } catch (e) {
-      _log('Não foi possível ativar visibilidade Bluetooth: $e');
+    } catch (_) {
       return false;
     }
   }
 
-  Future<List<DiscoveredPeer>> getBondedDevices() async {
-    if (kIsWeb) return const <DiscoveredPeer>[];
-    try {
-      final rawList = await _method.invokeMethod<List<dynamic>>('getBondedDevices');
-      if (rawList == null) return const <DiscoveredPeer>[];
-      final now = DateTime.now();
-      return rawList.whereType<Map>().map((item) {
-        final id = item['id']?.toString() ?? '';
-        final name = item['name']?.toString() ?? id;
-        return DiscoveredPeer(
-          id: id,
-          name: name,
-          kind: TransportKind.bluetooth,
-          bonded: true,
-          lastSeen: now,
-        );
-      }).toList();
-    } catch (e) {
-      _log('Erro ao listar dispositivos pareados: $e');
-      return const <DiscoveredPeer>[];
+  Future<List<DiscoveredPeer>> getBondedDevices() => fetchBondedDevices();
+
+  void _ensureEventListener() {
+    if (_eventSub != null || kIsWeb || _disposed) return;
+    _eventSub = _events.receiveBroadcastStream().listen(
+      _handlePlatformEvent,
+      onError: (Object error) {
+        final message = 'Erro no canal Bluetooth: $error';
+        _log(message);
+        if (!_errorController.isClosed) {
+          _errorController.add(message);
+        }
+      },
+    );
+  }
+
+  void _handlePlatformEvent(dynamic raw) {
+    if (_disposed || raw is! Map) return;
+    final eventType = raw['event']?.toString();
+    switch (eventType) {
+      case 'state':
+        final stateName = raw['state']?.toString();
+        final peerName = raw['peerName']?.toString();
+        switch (stateName) {
+          case 'hosting':
+            _setState(TransportConnectionState.hosting);
+            _log('Sala Bluetooth aberta — aguardando oponente.');
+            break;
+          case 'connecting':
+            _setState(TransportConnectionState.connecting);
+            _log('Conectando via Bluetooth a ${peerName ?? 'aparelho'}...');
+            break;
+          case 'connected':
+            _setState(TransportConnectionState.connected);
+            _log('Conectado via Bluetooth a ${peerName ?? 'oponente'}!');
+            break;
+          case 'disconnected':
+            if (_state != TransportConnectionState.idle) {
+              _setState(TransportConnectionState.disconnected);
+              _log('Conexão Bluetooth encerrada.');
+            }
+            break;
+        }
+        break;
+      case 'peer_found':
+        final peer = _peerFromMap(raw);
+        if (peer != null) {
+          _mergePeer(peer);
+          _emitSortedPeers();
+        }
+        break;
+      case 'message':
+        final data = raw['data']?.toString();
+        if (data != null && data.isNotEmpty && !_messagesController.isClosed) {
+          _messagesController.add(data);
+        }
+        break;
+      case 'error':
+        final msg = raw['message']?.toString() ?? 'Falha na conexão Bluetooth.';
+        _log('Erro Bluetooth: $msg');
+        if (!_errorController.isClosed) {
+          _errorController.add(msg);
+        }
+        break;
+      case 'discovery_finished':
+        _log('Busca de aparelhos Bluetooth concluída.');
+        if (_state == TransportConnectionState.discovering) {
+          _setState(TransportConnectionState.idle);
+        }
+        break;
+    }
+  }
+
+  void _mergePeer(DiscoveredPeer incoming) {
+    final existing = _peersById[incoming.id];
+    if (existing == null) {
+      _peersById[incoming.id] = incoming;
+      return;
+    }
+    final incomingHasRealName =
+        !looksLikeMacAddress(incoming.name) && incoming.name != incoming.address;
+    final existingHasRealName =
+        !looksLikeMacAddress(existing.name) && existing.name != existing.address;
+
+    _peersById[incoming.id] = incoming.copyWith(
+      name: (!incomingHasRealName && existingHasRealName)
+          ? existing.name
+          : incoming.name,
+      bonded: existing.bonded || incoming.bonded,
+      lastSeen: DateTime.now(),
+    );
+  }
+
+  void _emitSortedPeers() {
+    if (_peersController.isClosed) return;
+    _peersController.add(sortPeers(_peersById.values));
+  }
+
+  void _setState(TransportConnectionState next) {
+    if (_disposed || _state == next) return;
+    _state = next;
+    if (!_stateController.isClosed) {
+      _stateController.add(next);
+    }
+  }
+
+  void _log(String msg) {
+    if (!_logController.isClosed) {
+      _logController.add(msg);
+    }
+  }
+
+  Future<void> _ensureReady({required bool forHosting}) async {
+    if (kIsWeb) {
+      throw StateError(
+        'Bluetooth nativo não está disponível no navegador. Use o APK Android ou conecte via Wi-Fi.',
+      );
+    }
+    final available = await isAvailable();
+    if (!available) {
+      throw StateError('Este aparelho não possui hardware Bluetooth.');
+    }
+    final permsOk = await requestPermissions();
+    if (!permsOk) {
+      throw StateError(
+        'Permissão de Bluetooth negada. Libere "Dispositivos próximos" (ou Localização) nas configurações do celular.',
+      );
+    }
+    var enabled = await isEnabled();
+    if (!enabled) {
+      await requestEnable();
+      enabled = await isEnabled();
+    }
+    if (!enabled) {
+      throw StateError(
+        'O Bluetooth está desligado. Ligue o Bluetooth para ${forHosting ? 'abrir a sala' : 'procurar aparelhos'}.',
+      );
     }
   }
 
@@ -195,59 +331,59 @@ class BluetoothTransport implements GameTransport {
     required String playerName,
     required String gameTitle,
   }) async {
-    _ensureEventListening();
-    if (kIsWeb) {
-      _log('Bluetooth nativo não está disponível no navegador.');
-      return;
-    }
+    _ensureEventListener();
+    await _ensureReady(forHosting: true);
+
     try {
-      final granted = await requestPermissions();
-      if (!granted) {
-        _log('Permissões Bluetooth negadas pelo usuário.');
-        _setState(TransportConnectionState.error);
-        return;
-      }
-      _log('Abrindo servidor Bluetooth RFCOMM...');
-      await _method.invokeMethod<bool>('startHosting');
-    } catch (e) {
-      _log('Falha ao hospedar via Bluetooth: $e');
-      _setState(TransportConnectionState.error);
-      rethrow;
+      await _method.invokeMethod<bool>('startHosting', <String, dynamic>{
+        'playerName': playerName,
+        'gameTitle': gameTitle,
+      });
+      _setState(TransportConnectionState.hosting);
+      _log('Sala Bluetooth pronta para $gameTitle.');
+    } on PlatformException catch (e) {
+      final msg = e.message ?? 'Não foi possível abrir a sala Bluetooth.';
+      _log('Erro ao abrir sala Bluetooth: $msg');
+      throw StateError(msg);
     }
   }
 
   @override
   Future<void> startDiscovery() async {
-    _ensureEventListening();
-    if (kIsWeb) {
-      _log('Bluetooth nativo não está disponível no navegador.');
-      return;
+    _ensureEventListener();
+    await _ensureReady(forHosting: false);
+
+    _peersById.clear();
+    final bonded = await getBondedDevices();
+    for (final peer in bonded) {
+      _mergePeer(peer);
     }
+    _emitSortedPeers();
+
+    _setState(TransportConnectionState.discovering);
     try {
-      final granted = await requestPermissions();
-      if (!granted) {
-        _log('Permissões Bluetooth negadas.');
-        _setState(TransportConnectionState.error);
-        return;
+      final started = await _method.invokeMethod<bool>('startDiscovery');
+      if (started == false) {
+        _setState(TransportConnectionState.idle);
+        _log('Não foi possível iniciar a varredura ativa; exibindo pareados.');
+      } else {
+        _log('Procurando celulares próximos e pareados via Bluetooth...');
       }
-      _peers.clear();
-      _peersController.add(const <DiscoveredPeer>[]);
-      _setState(TransportConnectionState.discovering);
-      _log('Procurando aparelhos Bluetooth próximos...');
-      await _method.invokeMethod<bool>('startDiscovery');
-    } catch (e) {
-      _log('Erro ao iniciar busca Bluetooth: $e');
-      _setState(TransportConnectionState.error);
-      rethrow;
+    } on PlatformException catch (e) {
+      _setState(TransportConnectionState.idle);
+      final msg = e.message ?? 'Erro ao buscar aparelhos Bluetooth.';
+      _log(msg);
+      throw StateError(msg);
     }
   }
 
   @override
   Future<void> stopDiscovery() async {
-    if (kIsWeb) return;
-    try {
-      await _method.invokeMethod<bool>('stopDiscovery');
-    } catch (_) {}
+    if (!kIsWeb) {
+      try {
+        await _method.invokeMethod('stopDiscovery');
+      } catch (_) {}
+    }
     if (_state == TransportConnectionState.discovering) {
       _setState(TransportConnectionState.idle);
     }
@@ -255,51 +391,62 @@ class BluetoothTransport implements GameTransport {
 
   @override
   Future<void> connect(DiscoveredPeer peer) async {
-    _ensureEventListening();
-    if (kIsWeb) return;
+    _ensureEventListener();
+    await _ensureReady(forHosting: false);
+
+    _setState(TransportConnectionState.connecting);
     try {
-      _log('Conectando via Bluetooth a ${peer.name}...');
       await _method.invokeMethod<bool>('connect', <String, dynamic>{
-        'deviceId': peer.id,
+        'deviceId': peer.address ?? peer.id,
       });
-    } catch (e) {
-      _log('Falha na conexão Bluetooth: $e');
+      _log('Solicitando conexão Bluetooth com ${peer.name}...');
+    } on PlatformException catch (e) {
       _setState(TransportConnectionState.disconnected);
-      rethrow;
+      final msg = e.message ?? 'Falha ao iniciar conexão Bluetooth.';
+      _log('Erro ao conectar: $msg');
+      throw StateError(msg);
     }
   }
 
   @override
-  Future<void> send(String encodedMessage) async {
-    if (kIsWeb) return;
+  Future<void> send(String message) async {
+    if (_state != TransportConnectionState.connected) {
+      throw StateError('Bluetooth não está conectado.');
+    }
     try {
       await _method.invokeMethod<bool>('send', <String, dynamic>{
-        'data': encodedMessage,
+        'data': message,
       });
-    } catch (e) {
-      _log('Erro ao enviar via Bluetooth: $e');
+    } on PlatformException catch (e) {
+      throw StateError(e.message ?? 'Erro ao enviar dados via Bluetooth.');
     }
   }
 
   @override
   Future<void> disconnect() async {
-    if (kIsWeb) {
-      _setState(TransportConnectionState.disconnected);
-      return;
+    if (!kIsWeb) {
+      try {
+        await _method.invokeMethod('disconnect');
+      } catch (_) {}
     }
-    try {
-      await _method.invokeMethod<bool>('disconnect');
-    } catch (_) {}
+    _setState(TransportConnectionState.disconnected);
   }
 
   @override
   Future<void> dispose() async {
+    if (_disposed) return;
+    final shouldDisconnect = _state != TransportConnectionState.idle &&
+        _state != TransportConnectionState.disconnected;
+    if (shouldDisconnect) {
+      await disconnect();
+    }
     _disposed = true;
-    await disconnect();
     await _eventSub?.cancel();
+    _eventSub = null;
     await _stateController.close();
     await _peersController.close();
-    await _incomingController.close();
+    await _messagesController.close();
     await _logController.close();
+    await _errorController.close();
   }
 }
