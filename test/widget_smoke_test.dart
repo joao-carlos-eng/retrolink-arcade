@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:retrolink_arcade/core/audio/retro_sfx.dart';
+import 'package:retrolink_arcade/core/ranking/ranking_persistence.dart';
 import 'package:retrolink_arcade/core/session/session_controller.dart';
 import 'package:retrolink_arcade/core/transport/protocol.dart';
 import 'package:retrolink_arcade/features/home/home_screen.dart';
@@ -53,11 +54,15 @@ void main() {
     expect(find.text('Memória'), findsOneWidget);
     expect(find.text('Pong'), findsNothing);
 
+    await tester.ensureVisible(find.text('3P'));
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.text('3P'));
     await tester.pump(const Duration(milliseconds: 100));
     expect(session.localPlayerCount, 3);
 
     // Toggle dark mode cleanly
+    await tester.ensureVisible(find.byTooltip('Modo escuro'));
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.byTooltip('Modo escuro'));
     await tester.pump(const Duration(milliseconds: 100));
     expect(session.darkMode, isTrue);
@@ -97,6 +102,7 @@ void main() {
     expect(find.text('Robô Bia'), findsOneWidget);
     expect(find.text('Robô Léo'), findsOneWidget);
     expect(find.text('Robô Mel'), findsOneWidget);
+    expect(find.text('Ranking da Sala • Ludo'), findsOneWidget);
     expect(find.text('Estou Pronto'), findsOneWidget);
     expect(find.text('Começar Jogo'), findsOneWidget);
 
@@ -229,6 +235,100 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Memória'), findsOneWidget);
 
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'RankingScreen opens from Home, creates Maria, and renders all 3 tabs cleanly at 390x844',
+      (WidgetTester tester) async {
+    configurePhoneViewport(tester);
+    final session = SessionController(
+      rankingPersistence: InMemoryRankingPersistence(),
+    );
+    addTearDown(session.dispose);
+
+    await tester.pumpWidget(RetroLinkApp(session: session));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Ranking & Amigos (1)'), findsOneWidget);
+    await tester.tap(find.text('Ranking & Amigos (1)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ranking e Jogadores'), findsOneWidget);
+    expect(find.text('Classificação'), findsOneWidget);
+    expect(find.text('Confrontos'), findsOneWidget);
+    expect(find.text('Jogadores'), findsOneWidget);
+
+    // Switch to Jogadores tab and add Maria
+    await tester.tap(find.text('Jogadores'));
+    await tester.pumpAndSettle();
+    expect(find.text('+ Novo Jogador'), findsOneWidget);
+
+    await tester.tap(find.text('+ Novo Jogador'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Maria');
+    await tester.tap(find.text('Salvar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Maria'), findsOneWidget);
+
+    // Check Confrontos tab renders Player A vs Player B cleanly at 390x844
+    await tester.tap(find.text('Confrontos'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Placar Direto'), findsOneWidget);
+
+    // Return to Classificação tab and check Game filter bar + both players
+    await tester.tap(find.text('Classificação'));
+    await tester.pumpAndSettle();
+    expect(find.text('Maria'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Completing local TicTacToe match records result, shows Salvo no Ranking, and updates H2H',
+      (WidgetTester tester) async {
+    configurePhoneViewport(tester);
+    final session = SessionController(
+      rankingPersistence: InMemoryRankingPersistence(),
+    );
+    session.setPlayerName('Lucas');
+    final maria = session.rankingStore.createOrUpdatePlayer(
+      name: 'Maria',
+      colorValue: 0xFFE11D48,
+    );
+    session.rankingStore.setLocalSeatPlayer(1, maria.id);
+    addTearDown(session.dispose);
+
+    final config =
+        session.buildLocalMatchConfig(GameId.tictactoe, PlayMode.local2P);
+    await tester.pumpWidget(MaterialApp(
+      home: buildGameScreen(session, config),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // P1 plays (0, 1, 2) top row while P2 plays (3, 4)
+    await tester.tap(find.byKey(const ValueKey<String>('ttt_cell_0')));
+    await tester.pump(const Duration(milliseconds: 40));
+    await tester.tap(find.byKey(const ValueKey<String>('ttt_cell_3')));
+    await tester.pump(const Duration(milliseconds: 40));
+    await tester.tap(find.byKey(const ValueKey<String>('ttt_cell_1')));
+    await tester.pump(const Duration(milliseconds: 40));
+    await tester.tap(find.byKey(const ValueKey<String>('ttt_cell_4')));
+    await tester.pump(const Duration(milliseconds: 40));
+    await tester.tap(find.byKey(const ValueKey<String>('ttt_cell_2')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Salvo no Ranking'), findsOneWidget);
+    expect(
+      session.rankingStore.playerById('lucas')!.statsFor(GameId.tictactoe).wins,
+      1,
+    );
+    expect(
+      session.rankingStore.playerById('maria')!.statsFor(GameId.tictactoe).losses,
+      1,
+    );
+    final h2h = session.rankingStore.headToHeadBetween('lucas', 'maria')!;
+    expect(h2h.winsFor('lucas', game: GameId.tictactoe), 1);
     expect(tester.takeException(), isNull);
   });
 }

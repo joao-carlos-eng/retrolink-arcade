@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/audio/chiptune_synth.dart';
 import '../../core/audio/retro_sfx.dart';
+import '../../core/ranking/ranking_models.dart';
 import '../../core/session/session_controller.dart';
 import '../../core/theme/arcade_theme.dart';
 import '../../core/transport/protocol.dart';
@@ -18,6 +19,7 @@ import '../../games/memory/memory_screen.dart';
 import '../../games/pong/pong_screen.dart';
 import '../../games/tictactoe/tictactoe_screen.dart';
 import '../lobby/lobby_screen.dart';
+import '../ranking/ranking_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final SessionController session;
@@ -117,6 +119,213 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _openRanking({GameId? game, int tab = 0}) {
+    RetroSfx.play(RetroSound.tap);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => RankingScreen(
+          session: widget.session,
+          initialGame: game,
+          initialTab: tab,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLocalSeatChip(
+    int seatIndex,
+    SessionController session,
+    AppPalette palette,
+  ) {
+    final store = session.rankingStore;
+    final profile =
+        seatIndex == 0 ? store.activePlayer : store.localSeatPlayer(seatIndex);
+    final name =
+        seatIndex == 0 ? session.playerName : (profile?.name ?? 'Jogador ${seatIndex + 1}');
+    final dotColor = profile != null
+        ? Color(profile.colorValue)
+        : PlayerSide.fromIndex(seatIndex).color;
+
+    return InkWell(
+      onTap: () => _pickLocalSeatPlayer(seatIndex),
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: palette.bgSubtle,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: dotColor.withValues(alpha: 0.45)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              'P${seatIndex + 1}: $name',
+              style: AppTheme.label(fontSize: 11.5, color: palette.textPrimary),
+            ),
+            const SizedBox(width: 2),
+            Icon(Icons.arrow_drop_down_rounded,
+                size: 16, color: palette.textSecondary),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickLocalSeatPlayer(int seatIndex) async {
+    RetroSfx.play(RetroSound.tap);
+    final session = widget.session;
+    final store = session.rankingStore;
+    final palette = AppTheme.paletteOf(context);
+    final players = store.players;
+    final currentId = seatIndex == 0
+        ? store.activePlayerId
+        : (store.localSeatPlayer(seatIndex)?.id ?? '');
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Escolher Perfil para P${seatIndex + 1}',
+          style: AppTheme.title(fontSize: 16, color: palette.textPrimary),
+        ),
+        content: SizedBox(
+          width: 320,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (seatIndex > 0)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      radius: 14,
+                      backgroundColor: PlayerSide.fromIndex(seatIndex).color,
+                      child: Text(
+                        'P${seatIndex + 1}',
+                        style: const TextStyle(
+                            fontSize: 10,
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    title: Text('Padrão (Jogador ${seatIndex + 1})'),
+                    trailing: currentId.isEmpty
+                        ? const Icon(Icons.check_rounded,
+                            color: ArcadeColors.emerald)
+                        : null,
+                    onTap: () {
+                      store.setLocalSeatPlayer(seatIndex, '');
+                      Navigator.of(ctx).pop();
+                    },
+                  ),
+                for (final p in players)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      radius: 14,
+                      backgroundColor: Color(p.colorValue),
+                      child: Text(
+                        p.name.isNotEmpty ? p.name[0].toUpperCase() : 'J',
+                        style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    title: Text(p.name),
+                    subtitle: Text(
+                      '${p.overallStats.rankingPoints} pts • ${p.overallStats.wins}V',
+                      style: AppTheme.caption(
+                          fontSize: 10.5, color: palette.textSecondary),
+                    ),
+                    trailing: currentId == p.id
+                        ? const Icon(Icons.check_rounded,
+                            color: ArcadeColors.emerald)
+                        : null,
+                    onTap: () {
+                      if (seatIndex == 0) {
+                        session.selectActiveProfile(p.id);
+                      } else {
+                        store.setLocalSeatPlayer(seatIndex, p.id);
+                      }
+                      Navigator.of(ctx).pop();
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          ArcadeButton(
+            label: '+ Novo Jogador',
+            compact: true,
+            color: ArcadeColors.primaryBlue,
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              final ctrl = TextEditingController();
+              final name = await showDialog<String>(
+                context: context,
+                builder: (nCtx) => AlertDialog(
+                  title: Text(
+                    'Novo Jogador (P${seatIndex + 1})',
+                    style: AppTheme.title(
+                        fontSize: 16, color: palette.textPrimary),
+                  ),
+                  content: TextField(
+                    controller: ctrl,
+                    maxLength: 16,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      hintText: 'Ex: Maria',
+                    ),
+                    onSubmitted: (val) => Navigator.of(nCtx).pop(val),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(nCtx).pop(),
+                      child: const Text('Cancelar'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.of(nCtx).pop(ctrl.text),
+                      child: const Text('Salvar'),
+                    ),
+                  ],
+                ),
+              );
+              ctrl.dispose();
+              if (name != null && name.trim().isNotEmpty) {
+                final created = store.createOrUpdatePlayer(
+                  name: name.trim(),
+                  colorValue: kPlayerAvatarColors[
+                      store.players.length % kPlayerAvatarColors.length],
+                );
+                if (seatIndex == 0) {
+                  session.selectActiveProfile(created.id);
+                } else {
+                  store.setLocalSeatPlayer(seatIndex, created.id);
+                }
+              }
+            },
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = AppTheme.paletteOf(context);
@@ -199,7 +408,17 @@ class _HomeScreenState extends State<HomeScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     IconButton(
+                                      tooltip: 'Ranking e Jogadores',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () => _openRanking(),
+                                      icon: const Icon(
+                                        Icons.emoji_events_rounded,
+                                        color: ArcadeColors.amber,
+                                      ),
+                                    ),
+                                    IconButton(
                                       tooltip: 'Som',
+                                      visualDensity: VisualDensity.compact,
                                       onPressed: session.toggleSfx,
                                       icon: Icon(
                                         session.sfxEnabled
@@ -214,6 +433,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       tooltip: session.darkMode
                                           ? 'Modo claro'
                                           : 'Modo escuro',
+                                      visualDensity: VisualDensity.compact,
                                       onPressed: session.toggleDarkMode,
                                       icon: Icon(
                                         session.darkMode
@@ -293,6 +513,39 @@ class _HomeScreenState extends State<HomeScreen> {
                                         const SizedBox(width: 6),
                                         Text(
                                           'Robô: ${session.difficulty.label}',
+                                          style: AppTheme.label(
+                                            fontSize: 12,
+                                            color: palette.textPrimary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                InkWell(
+                                  onTap: () => _openRanking(),
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 7),
+                                    decoration: BoxDecoration(
+                                      color: ArcadeColors.amber
+                                          .withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: ArcadeColors.amber
+                                            .withValues(alpha: 0.4),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.emoji_events_rounded,
+                                            size: 16,
+                                            color: ArcadeColors.amber),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          'Ranking & Amigos (${session.rankingStore.players.length})',
                                           style: AppTheme.label(
                                             fontSize: 12,
                                             color: palette.textPrimary,
@@ -445,31 +698,57 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(height: 10),
                       ArcadePanel(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
+                            horizontal: 12, vertical: 10),
                         borderRadius: 14,
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Jogadores (2–4P):',
-                              style: AppTheme.label(
-                                fontSize: 12,
-                                color: palette.textSecondary,
-                              ),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  'Jogadores (2–4P):',
+                                  style: AppTheme.label(
+                                    fontSize: 12,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                                for (final count in const <int>[2, 3, 4])
+                                  ArcadeButton(
+                                    label: '${count}P',
+                                    color: ArcadeColors.emerald,
+                                    filled: session.localPlayerCount == count,
+                                    compact: true,
+                                    onPressed: () {
+                                      RetroSfx.play(RetroSound.tap);
+                                      session.setLocalPlayerCount(count);
+                                    },
+                                  ),
+                              ],
                             ),
-                            for (final count in const <int>[2, 3, 4])
-                              ArcadeButton(
-                                label: '${count}P',
-                                color: ArcadeColors.emerald,
-                                filled: session.localPlayerCount == count,
-                                compact: true,
-                                onPressed: () {
-                                  RetroSfx.play(RetroSound.tap);
-                                  session.setLocalPlayerCount(count);
-                                },
+                            if (_localMode == PlayMode.local2P) ...[
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    'Perfis na partida:',
+                                    style: AppTheme.caption(
+                                      fontSize: 11,
+                                      color: palette.textSecondary,
+                                    ),
+                                  ),
+                                  for (var i = 0;
+                                      i < session.localPlayerCount;
+                                      i++)
+                                    _buildLocalSeatChip(i, session, palette),
+                                ],
                               ),
+                            ],
                           ],
                         ),
                       ),

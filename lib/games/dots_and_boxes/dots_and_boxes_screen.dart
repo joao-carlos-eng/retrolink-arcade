@@ -243,6 +243,10 @@ class _DotsAndBoxesScreenState extends State<DotsAndBoxesScreen> {
       final s = PlayerSide.fromIndex(i);
       return '${widget.config.nameFor(s)}: ${_engine.scores[i]}';
     }).join(' • ');
+    final scoreMap = <PlayerSide, int>{
+      for (var i = 0; i < _engine.playerCount; i++)
+        PlayerSide.fromIndex(i): _engine.scores[i],
+    };
 
     if (_engine.isDraw) {
       return GameResultSummary(
@@ -251,6 +255,7 @@ class _DotsAndBoxesScreenState extends State<DotsAndBoxesScreen> {
         accentColor: ArcadeColors.amber,
         isWin: false,
         isDraw: true,
+        scoresBySide: scoreMap,
       );
     }
     final winner = _engine.winner!;
@@ -264,6 +269,8 @@ class _DotsAndBoxesScreenState extends State<DotsAndBoxesScreen> {
       subtitle: ranking,
       accentColor: winner.color,
       isWin: isWin,
+      winnerSide: winner,
+      scoresBySide: scoreMap,
     );
   }
 

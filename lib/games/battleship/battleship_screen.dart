@@ -477,6 +477,7 @@ class _BattleshipScreenState extends State<BattleshipScreen> {
           ? ArcadeColors.primaryBlue
           : ArcadeColors.coral,
       isWin: isLocalWin,
+      winnerSide: winner,
     );
   }
 

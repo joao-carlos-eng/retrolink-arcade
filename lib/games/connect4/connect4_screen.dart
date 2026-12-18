@@ -164,6 +164,7 @@ class _Connect4ScreenState extends State<Connect4Screen> {
       subtitle: 'Placar: ${_engine.p1Wins} × ${_engine.p2Wins}',
       accentColor: w == PlayerSide.p1 ? ArcadeColors.amber : ArcadeColors.red,
       isWin: isWin,
+      winnerSide: w,
     );
   }
 

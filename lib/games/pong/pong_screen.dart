@@ -261,6 +261,11 @@ class _PongScreenState extends State<PongScreen>
       accentColor:
           w == PlayerSide.p1 ? ArcadeColors.primaryBlue : ArcadeColors.coral,
       isWin: isWin,
+      winnerSide: w,
+      scoresBySide: <PlayerSide, int>{
+        PlayerSide.p1: _engine.p1Score,
+        PlayerSide.p2: _engine.p2Score,
+      },
     );
   }
 

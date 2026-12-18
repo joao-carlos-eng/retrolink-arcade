@@ -23,6 +23,9 @@ import '../../games/pong/pong_ai.dart';
 import '../../games/pong/pong_engine.dart';
 import '../../games/tictactoe/tictactoe_ai.dart';
 import '../../games/tictactoe/tictactoe_engine.dart';
+import '../ranking/ranking_models.dart';
+import '../ranking/ranking_persistence.dart';
+import '../ranking/ranking_store.dart';
 import '../transport/bluetooth_transport.dart';
 import '../transport/game_transport.dart';
 import '../transport/lan_transport.dart';
@@ -40,6 +43,19 @@ enum PlayMode {
       this == PlayMode.multiplayerHost || this == PlayMode.multiplayerClient;
 
   bool get isHost => this == PlayMode.multiplayerHost;
+
+  String get label {
+    switch (this) {
+      case PlayMode.vsCpu:
+        return 'Contra o Robô';
+      case PlayMode.local2P:
+        return 'Mesmo Celular';
+      case PlayMode.multiplayerHost:
+        return 'Multiplayer (Anfitrião)';
+      case PlayMode.multiplayerClient:
+        return 'Multiplayer';
+    }
+  }
 }
 
 enum CpuDifficulty {
@@ -53,6 +69,7 @@ class RoomPlayer {
   final PlayerSide side;
   final String peerId;
   final String name;
+  final String? playerId;
   final bool ready;
   final bool isBot;
 
@@ -60,14 +77,21 @@ class RoomPlayer {
     required this.side,
     required this.peerId,
     required this.name,
+    this.playerId,
     this.ready = false,
     this.isBot = false,
   });
+
+  String get resolvedPlayerId =>
+      (playerId != null && playerId!.isNotEmpty)
+          ? playerId!
+          : normalizePlayerId(name);
 
   RoomPlayer copyWith({
     PlayerSide? side,
     String? peerId,
     String? name,
+    String? playerId,
     bool? ready,
     bool? isBot,
   }) {
@@ -75,6 +99,7 @@ class RoomPlayer {
       side: side ?? this.side,
       peerId: peerId ?? this.peerId,
       name: name ?? this.name,
+      playerId: playerId ?? this.playerId,
       ready: ready ?? this.ready,
       isBot: isBot ?? this.isBot,
     );
@@ -84,15 +109,18 @@ class RoomPlayer {
         'side': side.name,
         'peerId': peerId,
         'name': name,
+        'playerId': resolvedPlayerId,
         'ready': ready,
         'isBot': isBot,
       };
 
   factory RoomPlayer.fromJson(Map<String, dynamic> json) {
+    final name = (json['name'] as String?) ?? 'Jogador';
     return RoomPlayer(
       side: PlayerSide.fromWire(json['side'] as String?) ?? PlayerSide.p1,
       peerId: (json['peerId'] as String?) ?? '',
-      name: (json['name'] as String?) ?? 'Jogador',
+      name: name,
+      playerId: (json['playerId'] as String?) ?? normalizePlayerId(name),
       ready: (json['ready'] as bool?) ?? false,
       isBot: (json['isBot'] as bool?) ?? false,
     );
@@ -123,11 +151,17 @@ class MatchConfig {
   List<RoomPlayer> get resolvedPlayers {
     if (players.isNotEmpty) return players;
     return <RoomPlayer>[
-      RoomPlayer(side: PlayerSide.p1, peerId: 'p1', name: hostName),
+      RoomPlayer(
+        side: PlayerSide.p1,
+        peerId: 'p1',
+        name: hostName,
+        playerId: normalizePlayerId(hostName),
+      ),
       RoomPlayer(
         side: PlayerSide.p2,
         peerId: 'p2',
         name: guestName,
+        playerId: normalizePlayerId(guestName),
         isBot: playMode == PlayMode.vsCpu,
       ),
     ];
@@ -150,7 +184,13 @@ class MatchConfig {
     return 'Jogador ${side.index + 1}';
   }
 
-  bool isBot(PlayerSide side) => playerFor(side)?.isBot ?? false;
+  bool isBot(PlayerSide side) =>
+      !playMode.isMultiplayer && (playerFor(side)?.isBot ?? false);
+
+  bool isHumanPlayer(PlayerSide side) => !(playerFor(side)?.isBot ?? false);
+
+  String playerIdFor(PlayerSide side) =>
+      playerFor(side)?.resolvedPlayerId ?? normalizePlayerId(nameFor(side));
 
   bool isLocalHuman(PlayerSide side) {
     if (playMode == PlayMode.local2P) return !isBot(side);
@@ -180,6 +220,26 @@ class SessionController extends ChangeNotifier {
     'Revanche?',
     'GG!',
   ];
+
+  final RankingStore rankingStore;
+  bool _disposed = false;
+
+  SessionController({RankingPersistence? rankingPersistence})
+      : rankingStore = RankingStore(persistence: rankingPersistence) {
+    playerName = rankingStore.activePlayer.name;
+    rankingStore.addListener(_onRankingChanged);
+    rankingStore.load().then((_) {
+      if (_disposed) return;
+      playerName = rankingStore.activePlayer.name;
+      notifyListeners();
+    });
+  }
+
+  void _onRankingChanged() {
+    if (_disposed) return;
+    playerName = rankingStore.activePlayer.name;
+    notifyListeners();
+  }
 
   String playerName = 'Jogador 1';
   GameId selectedGame = GameId.battleship;
@@ -248,6 +308,7 @@ class SessionController extends ChangeNotifier {
   bool get isSimulatedPeer => _simulatedRemotes.isNotEmpty;
 
   PlayerSide get localSide => _localSide;
+  String get activePlayerId => rankingStore.activePlayerId;
 
   String? get roomCode {
     final ip = activeHostIp;
@@ -269,10 +330,30 @@ class SessionController extends ChangeNotifier {
   void setPlayerName(String name) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
-    playerName = trimmed.length > 16 ? trimmed.substring(0, 16) : trimmed;
+    final clean = trimmed.length > 16 ? trimmed.substring(0, 16) : trimmed;
+    final profile = rankingStore.setActivePlayerByName(clean);
+    playerName = profile.name;
     if (_activeRole == PlayMode.multiplayerHost && roomPlayers.isNotEmpty) {
       roomPlayers = roomPlayers
-          .map((p) => p.side == PlayerSide.p1 ? p.copyWith(name: playerName) : p)
+          .map((p) => p.side == PlayerSide.p1
+              ? p.copyWith(name: playerName, playerId: profile.id)
+              : p)
+          .toList();
+      if (isConnected) {
+        _broadcastRoomState();
+      }
+    }
+    notifyListeners();
+  }
+
+  void selectActiveProfile(String playerId) {
+    rankingStore.setActivePlayerById(playerId);
+    playerName = rankingStore.activePlayer.name;
+    if (_activeRole == PlayMode.multiplayerHost && roomPlayers.isNotEmpty) {
+      roomPlayers = roomPlayers
+          .map((p) => p.side == PlayerSide.p1
+              ? p.copyWith(name: playerName, playerId: rankingStore.activePlayerId)
+              : p)
           .toList();
       if (isConnected) {
         _broadcastRoomState();
@@ -363,6 +444,7 @@ class SessionController extends ChangeNotifier {
           side: PlayerSide.p1,
           peerId: 'host',
           name: playerName,
+          playerId: activePlayerId,
           ready: false,
         ),
       ];
@@ -664,8 +746,11 @@ class SessionController extends ChangeNotifier {
       MessageType.hello,
       payload: <String, dynamic>{
         'name': playerName,
+        'playerId': activePlayerId,
         'gameId': selectedGame.name,
         'side': localSide.name,
+        'isBot': false,
+        'profileSummary': rankingStore.exportProfileSummary(activePlayerId),
       },
     );
   }
@@ -709,11 +794,20 @@ class SessionController extends ChangeNotifier {
 
   void _broadcastRoomState() {
     if (_activeRole != PlayMode.multiplayerHost || !isConnected) return;
+    final summaries = <Map<String, dynamic>>[];
+    for (final p in roomPlayers) {
+      if (p.isBot) continue;
+      final summary = rankingStore.exportProfileSummary(p.resolvedPlayerId);
+      if (summary.isNotEmpty) {
+        summaries.add(summary);
+      }
+    }
     sendMessage(
       MessageType.roomState,
       payload: <String, dynamic>{
         'gameId': selectedGame.name,
         'players': roomPlayers.map((p) => p.toJson()).toList(),
+        if (summaries.isNotEmpty) 'profileSummaries': summaries,
       },
     );
   }
@@ -732,8 +826,29 @@ class SessionController extends ChangeNotifier {
         case MessageType.hello:
           final guestName =
               (msg.payload['name'] as String?) ?? 'Jogador ${senderSide.index + 1}';
+          final rawGuestId = (msg.payload['playerId'] as String?)?.trim();
+          final guestId = (rawGuestId == null || rawGuestId.isEmpty)
+              ? normalizePlayerId(guestName)
+              : rawGuestId;
+          final guestIsBot = (msg.payload['isBot'] as bool?) ?? false;
+          if (!guestIsBot && guestId != activePlayerId) {
+            final rawSummary = msg.payload['profileSummary'];
+            if (rawSummary is Map) {
+              rankingStore.mergeRemoteProfileSummary(
+                Map<String, dynamic>.from(rawSummary),
+              );
+            } else {
+              rankingStore.ensurePlayer(guestName);
+            }
+          }
           roomPlayers = roomPlayers
-              .map((p) => p.side == senderSide ? p.copyWith(name: guestName) : p)
+              .map((p) => p.side == senderSide
+                  ? p.copyWith(
+                      name: guestName,
+                      playerId: guestId,
+                      isBot: guestIsBot,
+                    )
+                  : p)
               .toList();
           if (senderSide == PlayerSide.p2) {
             remotePlayerName = guestName;
@@ -745,8 +860,12 @@ class SessionController extends ChangeNotifier {
             MessageType.helloAck,
             payload: <String, dynamic>{
               'name': playerName,
+              'playerId': activePlayerId,
               'gameId': selectedGame.name,
               'assignedSide': senderSide.name,
+              'isBot': false,
+              'profileSummary':
+                  rankingStore.exportProfileSummary(activePlayerId),
             },
           );
           _broadcastRoomState();
@@ -848,6 +967,20 @@ class SessionController extends ChangeNotifier {
     switch (msg.type) {
       case MessageType.helloAck:
         remotePlayerName = (msg.payload['name'] as String?) ?? 'Anfitrião';
+        final hostIsBot = (msg.payload['isBot'] as bool?) ?? false;
+        if (!hostIsBot) {
+          final rawSummary = msg.payload['profileSummary'];
+          if (rawSummary is Map) {
+            final summaryMap = Map<String, dynamic>.from(rawSummary);
+            final remoteId = (summaryMap['id'] as String?)?.trim();
+            if (remoteId != activePlayerId) {
+              rankingStore.mergeRemoteProfileSummary(summaryMap);
+            }
+          } else if (remotePlayerName != null &&
+              normalizePlayerId(remotePlayerName!) != activePlayerId) {
+            rankingStore.ensurePlayer(remotePlayerName!);
+          }
+        }
         final assigned =
             PlayerSide.fromWire(msg.payload['assignedSide'] as String?);
         if (assigned != null) {
@@ -881,6 +1014,23 @@ class SessionController extends ChangeNotifier {
           if (host != null) {
             remotePlayerName = host.name;
             remoteReady = host.ready;
+          }
+        }
+        final rawSummaries = msg.payload['profileSummaries'] as List<dynamic>?;
+        if (rawSummaries != null) {
+          for (final item in rawSummaries.whereType<Map>()) {
+            final summaryMap = Map<String, dynamic>.from(item);
+            final id = (summaryMap['id'] as String?)?.trim();
+            if (id != null && id.isNotEmpty && id != activePlayerId) {
+              rankingStore.mergeRemoteProfileSummary(summaryMap);
+            }
+          }
+        }
+        for (final rp in roomPlayers) {
+          if (!rp.isBot &&
+              rp.resolvedPlayerId != activePlayerId &&
+              rankingStore.playerById(rp.resolvedPlayerId) == null) {
+            rankingStore.ensurePlayer(rp.name);
           }
         }
         notifyListeners();
@@ -1028,18 +1178,32 @@ class SessionController extends ChangeNotifier {
         .clamp(2, game.maxPlayers);
     final seed = DateTime.now().millisecondsSinceEpoch & 0x7fffffff;
     final players = <RoomPlayer>[
-      RoomPlayer(side: PlayerSide.p1, peerId: 'local-1', name: playerName),
+      RoomPlayer(
+        side: PlayerSide.p1,
+        peerId: 'local-1',
+        name: playerName,
+        playerId: activePlayerId,
+      ),
     ];
     for (var i = 1; i < count; i++) {
       final side = PlayerSide.fromIndex(i);
       final botName = count == 2
           ? 'Robô (${difficulty.label})'
           : 'Robô $i';
+      final savedSeat =
+          mode == PlayMode.local2P ? rankingStore.localSeatPlayer(i) : null;
+      final seatName = mode == PlayMode.vsCpu
+          ? botName
+          : (savedSeat?.name ?? 'Jogador ${i + 1}');
+      final seatId = mode == PlayMode.vsCpu
+          ? normalizePlayerId(botName)
+          : (savedSeat?.id ?? normalizePlayerId(seatName));
       players.add(
         RoomPlayer(
           side: side,
           peerId: 'local-${i + 1}',
-          name: mode == PlayMode.vsCpu ? botName : 'Jogador ${i + 1}',
+          name: seatName,
+          playerId: seatId,
           isBot: mode == PlayMode.vsCpu,
         ),
       );
@@ -1059,22 +1223,28 @@ class SessionController extends ChangeNotifier {
 
   Future<MatchConfig> startMultiplayerMatch() async {
     final seed = DateTime.now().millisecondsSinceEpoch & 0x7fffffff;
+    final hostDisplayName =
+        localSide == PlayerSide.p1 ? playerName : (remotePlayerName ?? 'P1');
+    final guestDisplayName =
+        localSide == PlayerSide.p2 ? playerName : (remotePlayerName ?? 'P2');
     final activePlayers = roomPlayers.length >= 2
         ? List<RoomPlayer>.from(roomPlayers)
         : <RoomPlayer>[
             RoomPlayer(
               side: PlayerSide.p1,
               peerId: 'host',
-              name: localSide == PlayerSide.p1
-                  ? playerName
-                  : (remotePlayerName ?? 'P1'),
+              name: hostDisplayName,
+              playerId: localSide == PlayerSide.p1
+                  ? activePlayerId
+                  : normalizePlayerId(hostDisplayName),
             ),
             RoomPlayer(
               side: PlayerSide.p2,
               peerId: 'p2',
-              name: localSide == PlayerSide.p2
-                  ? playerName
-                  : (remotePlayerName ?? 'P2'),
+              name: guestDisplayName,
+              playerId: localSide == PlayerSide.p2
+                  ? activePlayerId
+                  : normalizePlayerId(guestDisplayName),
             ),
           ];
 
@@ -1113,6 +1283,34 @@ class SessionController extends ChangeNotifier {
     _matchStartController.add(config);
     notifyListeners();
     return config;
+  }
+
+  Future<void> recordCompletedMatch({
+    required MatchConfig config,
+    required PlayerSide? winnerSide,
+    required bool isDraw,
+    Map<PlayerSide, int>? scoresBySide,
+  }) async {
+    final participants = <MatchParticipantInput>[
+      for (final rp in config.resolvedPlayers)
+        MatchParticipantInput(
+          id: rp.resolvedPlayerId,
+          name: rp.name,
+          isHuman: !rp.isBot,
+          score: scoresBySide?[rp.side] ?? 0,
+        ),
+    ];
+    final String? winnerId = (!isDraw && winnerSide != null)
+        ? config.playerIdFor(winnerSide)
+        : null;
+
+    await rankingStore.recordMatch(
+      gameId: config.gameId,
+      participants: participants,
+      winnerId: winnerId,
+      isDraw: isDraw,
+      modeLabel: config.playMode.label,
+    );
   }
 
   Future<void> onReturnToLobby() async {
@@ -1169,11 +1367,14 @@ class SessionController extends ChangeNotifier {
     localReady = false;
     remoteReady = false;
     pingMs = null;
-    if (notify) notifyListeners();
+    if (notify && !_disposed) notifyListeners();
   }
 
   @override
   void dispose() {
+    _disposed = true;
+    rankingStore.removeListener(_onRankingChanged);
+    rankingStore.dispose();
     closeTransport(notify: false);
     _messageController.close();
     _matchStartController.close();
@@ -1219,6 +1420,7 @@ class _SimPeerAgent {
       'name': botName,
       'gameId': selectedGameGetter().name,
       'side': assignedSide.name,
+      'isBot': true,
     });
   }
 

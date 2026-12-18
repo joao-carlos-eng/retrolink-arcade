@@ -97,6 +97,29 @@ enum GameId {
 
   String get playersBadge => maxPlayers > 2 ? '2–4P' : '2P';
 
+  IconData get icon {
+    switch (this) {
+      case GameId.battleship:
+        return Icons.directions_boat_rounded;
+      case GameId.checkers:
+        return Icons.grid_on_rounded;
+      case GameId.tictactoe:
+        return Icons.tag_rounded;
+      case GameId.connect4:
+        return Icons.blur_circular_rounded;
+      case GameId.pong:
+        return Icons.sports_tennis_rounded;
+      case GameId.ludo:
+        return Icons.casino_rounded;
+      case GameId.domino:
+        return Icons.view_module_rounded;
+      case GameId.dotsAndBoxes:
+        return Icons.border_all_rounded;
+      case GameId.memory:
+        return Icons.style_rounded;
+    }
+  }
+
   Color get accentColor {
     switch (this) {
       case GameId.battleship:

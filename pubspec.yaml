@@ -1,7 +1,7 @@
 name: retrolink_arcade
 description: "Jogos Clássicos — Plataforma multiplayer via Bluetooth e Rede Local para toda a família."
 publish_to: 'none'
-version: 1.2.0+4
+version: 1.3.0+5
 
 environment:
   sdk: ^3.14.0
@@ -13,6 +13,8 @@ dependencies:
   cupertino_icons: ^1.0.8
   qr: ^3.0.2
   audioplayers: ^6.8.1
+  path_provider: ^2.1.7
+  web: ^1.1.2
 
 dev_dependencies:
   flutter_test:

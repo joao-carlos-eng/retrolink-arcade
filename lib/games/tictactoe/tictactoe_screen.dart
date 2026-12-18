@@ -162,6 +162,7 @@ class _TicTacToeScreenState extends State<TicTacToeScreen> {
       accentColor:
           w == PlayerSide.p1 ? ArcadeColors.primaryBlue : ArcadeColors.coral,
       isWin: isWin,
+      winnerSide: w,
     );
   }
 
@@ -227,6 +228,7 @@ class _TicTacToeScreenState extends State<TicTacToeScreen> {
                                           false;
                                   return Expanded(
                                     child: GestureDetector(
+                                      key: ValueKey<String>('ttt_cell_$idx'),
                                       behavior: HitTestBehavior.opaque,
                                       onTap: _isLocalTurn
                                           ? () => _playAt(idx)

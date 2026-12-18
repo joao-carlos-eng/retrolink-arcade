@@ -288,6 +288,7 @@ class _DominoScreenState extends State<DominoScreen> {
           : '$wName zerou as peças! Vitórias: ${_engine.matchWins[winner.index]}',
       accentColor: winner.color,
       isWin: isWin,
+      winnerSide: winner,
     );
   }
 

@@ -312,6 +312,8 @@ class GameResultSummary {
   final Color accentColor;
   final bool isWin;
   final bool isDraw;
+  final PlayerSide? winnerSide;
+  final Map<PlayerSide, int>? scoresBySide;
 
   const GameResultSummary({
     required this.title,
@@ -319,6 +321,8 @@ class GameResultSummary {
     required this.accentColor,
     required this.isWin,
     this.isDraw = false,
+    this.winnerSide,
+    this.scoresBySide,
   });
 }
 
@@ -385,11 +389,37 @@ class _GameScaffoldState extends State<GameScaffold> {
   Timer? _emoteTimer;
   DateTime? _lastEmoteShown;
   bool _showEmoteBar = false;
+  bool _resultRecorded = false;
 
   @override
   void initState() {
     super.initState();
     widget.session.addListener(_onSessionChange);
+    _maybeRecordResult();
+  }
+
+  @override
+  void didUpdateWidget(covariant GameScaffold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.result == null) {
+      _resultRecorded = false;
+    } else if (oldWidget.result == null || !_resultRecorded) {
+      _maybeRecordResult();
+    }
+  }
+
+  void _maybeRecordResult() {
+    final result = widget.result;
+    if (result == null || _resultRecorded) return;
+    _resultRecorded = true;
+    Future<void>.microtask(() {
+      widget.session.recordCompletedMatch(
+        config: widget.config,
+        winnerSide: result.winnerSide,
+        isDraw: result.isDraw,
+        scoresBySide: result.scoresBySide,
+      );
+    });
   }
 
   @override
@@ -905,6 +935,12 @@ class _GameScaffoldState extends State<GameScaffold> {
                                 fontSize: 13,
                                 color: palette.textSecondary,
                               ),
+                            ),
+                            const SizedBox(height: 10),
+                            const StatusBadge(
+                              text: 'Salvo no Ranking',
+                              color: ArcadeColors.emerald,
+                              icon: Icons.emoji_events_rounded,
                             ),
                             const SizedBox(height: 20),
                             Wrap(

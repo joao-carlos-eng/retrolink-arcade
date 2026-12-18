@@ -237,6 +237,11 @@ class _CheckersScreenState extends State<CheckersScreen> {
           ? ArcadeColors.primaryBlue
           : ArcadeColors.coral,
       isWin: isWin,
+      winnerSide: w,
+      scoresBySide: <PlayerSide, int>{
+        PlayerSide.p1: _engine.p2Captured,
+        PlayerSide.p2: _engine.p1Captured,
+      },
     );
   }
 

@@ -240,6 +240,7 @@ class _LudoScreenState extends State<LudoScreen> {
           'Todos os 4 peões de $winnerName chegaram ao centro do tabuleiro.',
       accentColor: winner.color,
       isWin: isWin,
+      winnerSide: winner,
     );
   }
 

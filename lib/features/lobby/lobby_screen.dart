@@ -6,12 +6,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/audio/chiptune_synth.dart';
 import '../../core/audio/retro_sfx.dart';
+import '../../core/ranking/ranking_models.dart';
 import '../../core/session/session_controller.dart';
 import '../../core/theme/arcade_theme.dart';
 import '../../core/transport/game_transport.dart';
 import '../../core/transport/protocol.dart';
 import '../../core/widgets/arcade_widgets.dart';
 import '../home/home_screen.dart';
+import '../ranking/ranking_screen.dart';
 
 enum LobbyTab {
   lan,
@@ -133,15 +135,48 @@ class _LobbyScreenState extends State<LobbyScreen>
     );
   }
 
+  void _openRanking({
+    GameId? game,
+    int tab = 0,
+    List<String>? highlightIds,
+  }) {
+    RetroSfx.play(RetroSound.tap);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => RankingScreen(
+          session: widget.session,
+          initialGame: game,
+          initialTab: tab,
+          highlightPlayerIds: highlightIds,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = AppTheme.paletteOf(context);
     final session = widget.session;
+    final humanIds = session.roomPlayers
+        .where((p) => !p.isBot)
+        .map((p) => p.resolvedPlayerId)
+        .toList();
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Jogar Juntos'),
         actions: [
+          IconButton(
+            tooltip: 'Ranking e Jogadores',
+            onPressed: () => _openRanking(
+              game: session.selectedGame,
+              highlightIds: humanIds.isEmpty ? null : humanIds,
+            ),
+            icon: const Icon(
+              Icons.emoji_events_rounded,
+              color: ArcadeColors.amber,
+            ),
+          ),
           if (session.isConnected)
             Padding(
               padding: const EdgeInsets.only(right: 12),
@@ -1141,6 +1176,8 @@ class _LobbyScreenState extends State<LobbyScreen>
                 }).toList(),
               ),
               const SizedBox(height: 14),
+              _buildRoomRankingCard(session, players, palette),
+              const SizedBox(height: 14),
               Text(
                 'Enviar reação:',
                 style: AppTheme.caption(
@@ -1209,6 +1246,249 @@ class _LobbyScreenState extends State<LobbyScreen>
       name: isMe ? '${player.name} (Você)' : player.name,
       ready: player.ready,
       color: player.side.color,
+    );
+  }
+
+  Widget _buildRoomRankingCard(
+    SessionController session,
+    List<RoomPlayer> players,
+    AppPalette palette,
+  ) {
+    final store = session.rankingStore;
+    final game = session.selectedGame;
+    final humanIds = players
+        .where((p) => !p.isBot)
+        .map((p) => p.resolvedPlayerId)
+        .toList();
+
+    final ranked = List<RoomPlayer>.from(players)
+      ..sort((a, b) {
+        final statA = a.isBot
+            ? const GameStat()
+            : (store.playerById(a.resolvedPlayerId)?.statsFor(game) ??
+                const GameStat());
+        final statB = b.isBot
+            ? const GameStat()
+            : (store.playerById(b.resolvedPlayerId)?.statsFor(game) ??
+                const GameStat());
+        final ptsCmp = statB.rankingPoints.compareTo(statA.rankingPoints);
+        if (ptsCmp != 0) return ptsCmp;
+        final winsCmp = statB.wins.compareTo(statA.wins);
+        if (winsCmp != 0) return winsCmp;
+        return a.side.index.compareTo(b.side.index);
+      });
+
+    final humanPlayers = players.where((p) => !p.isBot).toList();
+    RoomPlayer? playerA;
+    RoomPlayer? playerB;
+    if (humanPlayers.length >= 2) {
+      playerA = humanPlayers.firstWhere(
+        (p) => p.side == session.localSide,
+        orElse: () => humanPlayers[0],
+      );
+      playerB = humanPlayers.firstWhere(
+        (p) => p.side != playerA!.side,
+        orElse: () => humanPlayers[1],
+      );
+    }
+
+    final h2h = (playerA != null && playerB != null)
+        ? store.headToHeadBetween(
+            playerA.resolvedPlayerId,
+            playerB.resolvedPlayerId,
+          )
+        : null;
+    final winsA = (playerA != null && h2h != null)
+        ? h2h.winsFor(playerA.resolvedPlayerId, game: game)
+        : 0;
+    final winsB = (playerB != null && h2h != null)
+        ? h2h.winsFor(playerB.resolvedPlayerId, game: game)
+        : 0;
+    final draws = h2h?.drawsFor(game: game) ?? 0;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: palette.bgSubtle,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.emoji_events_rounded,
+                size: 18,
+                color: ArcadeColors.amber,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Ranking da Sala • ${game.title}',
+                  style: AppTheme.label(
+                    fontSize: 13,
+                    color: palette.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              ArcadeButton(
+                label: 'Ranking Completo',
+                color: ArcadeColors.amber,
+                compact: true,
+                onPressed: () => _openRanking(
+                  game: game,
+                  highlightIds: humanIds,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (var i = 0; i < ranked.length; i++) ...[
+            Builder(
+              builder: (context) {
+                final rp = ranked[i];
+                final profile =
+                    rp.isBot ? null : store.playerById(rp.resolvedPlayerId);
+                final stat = profile?.statsFor(game) ?? const GameStat();
+                final globalRank =
+                    (!rp.isBot && profile != null && stat.played > 0)
+                        ? store.rankOf(profile.id, gameId: game)
+                        : null;
+                final badgeText = rp.isBot
+                    ? 'Robô'
+                    : (globalRank != null ? '#$globalRank Geral' : 'Estreante');
+                final badgeColor = rp.isBot
+                    ? palette.textSecondary
+                    : (globalRank != null
+                        ? ArcadeColors.primaryBlue
+                        : ArcadeColors.amber);
+
+                return Container(
+                  margin: EdgeInsets.only(bottom: i < ranked.length - 1 ? 6 : 0),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.bgSurface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: rp.side.color.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: rp.side.color.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Center(
+                          child: Text(
+                            '${i + 1}º',
+                            style: AppTheme.label(
+                              fontSize: 11,
+                              color: rp.side.color,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '${rp.name} (${rp.side.shortLabel})',
+                                  style: AppTheme.label(
+                                    fontSize: 12,
+                                    color: palette.textPrimary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                StatusBadge(
+                                  text: badgeText,
+                                  color: badgeColor,
+                                ),
+                              ],
+                            ),
+                            Text(
+                              '${stat.rankingPoints} pts • ${stat.wins}V ${stat.draws}E ${stat.losses}D',
+                              style: AppTheme.caption(
+                                fontSize: 11,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
+          const SizedBox(height: 10),
+          if (playerA != null && playerB != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: ArcadeColors.primaryBlue.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: ArcadeColors.primaryBlue.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Confronto Direto (${game.title}): ${playerA.name} $winsA × $winsB ${playerB.name}${draws > 0 ? ' ($draws E)' : ''}',
+                      style: AppTheme.label(
+                        fontSize: 11.5,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ArcadeButton(
+                    label: 'Comparar',
+                    color: ArcadeColors.primaryBlue,
+                    compact: true,
+                    onPressed: () => _openRanking(
+                      game: game,
+                      tab: 1,
+                      highlightIds: [
+                        playerA!.resolvedPlayerId,
+                        playerB!.resolvedPlayerId,
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Text(
+              'Confrontos diretos entre amigos são salvos automaticamente ao jogar em celulares reais.',
+              style: AppTheme.caption(
+                fontSize: 11,
+                color: palette.textSecondary,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
